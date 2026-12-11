@@ -1,9 +1,9 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const color = ['#91b49b', '#84a9d9', '#d79f83', '#b8a2d1', '#d1c37c'];
+const color = ['#f1f68a', '#6cf5c4', '#78dbff', '#d0a7ff', '#ffac83'];
 const state = {
-  csrf: document.body.dataset.csrf, authMode: 'login', account: null, mode: 'planner',
+  csrf: document.body.dataset.csrf, account: null, mode: 'planner',
   draft: null, assignments: [], activeRoute: 0, map: null, layer: null,
   mapEpoch: 0, mapPick: false, busy: false, editing: null, dirty: false,
 };
@@ -68,21 +68,6 @@ async function task(action, label, after = '') {
   }
 }
 
-function authMode(mode) {
-  state.authMode = mode;
-  const signup = mode === 'signup';
-  $('login-tab').setAttribute('aria-pressed', String(!signup));
-  $('signup-tab').setAttribute('aria-pressed', String(signup));
-  $('name-field').hidden = $('role-field').hidden = !signup;
-  const form = $('auth-form');
-  form.elements.name.required = signup;
-  for (const role of form.querySelectorAll('[name="role"]')) role.required = signup;
-  form.elements.password.autocomplete = signup ? 'new-password' : 'current-password';
-  $('auth-title').textContent = signup ? 'Create your workspace' : 'Sign in to Routeplan';
-  $('auth-submit').textContent = signup ? 'Create account' : 'Sign in';
-  message('auth-message');
-}
-
 async function hydrate(open = false) {
   const data = await api('/api/workspace');
   state.account = data.account;
@@ -93,29 +78,27 @@ async function hydrate(open = false) {
   if (open) state.mode = data.account.role === 'courier' ? 'assigned' : 'planner';
   $('identity').textContent = data.account.name;
   $('logout').hidden = false;
-  $('auth').hidden = true;
+  $('workspace-load').hidden = true;
   $('workspace').hidden = false;
   $('fuel-price').value = state.draft.fuel_price;
   syncDepot();
   render();
 }
 
-$('login-tab').onclick = () => authMode('login');
-$('signup-tab').onclick = () => authMode('signup');
-$('auth-form').addEventListener('submit', async event => {
+$('auth-form')?.addEventListener('submit', async event => {
   event.preventDefault();
   $('auth-submit').disabled = true;
   message('auth-message', 'Connecting…');
   try {
-    const result = await api('/api/account/' + state.authMode, 'POST',
-                             Object.fromEntries(new FormData(event.currentTarget)));
+    const form = event.currentTarget;
+    const result = await api('/api/account/' + form.dataset.action, 'POST',
+                             Object.fromEntries(new FormData(form)));
     state.csrf = result.csrf;
     $('auth-form').elements.password.value = '';
     if (result.confirmation_required) {
-      authMode('login');
-      message('auth-message', 'Check your email for the confirmation link, then sign in here.');
+      message('auth-message', 'Check your email for the confirmation link, then sign in.');
     } else {
-      await hydrate(true);
+      location.assign('/workspace');
     }
   } catch (error) {
     message('auth-message', error.message, true);
@@ -126,7 +109,7 @@ $('auth-form').addEventListener('submit', async event => {
 $('logout').onclick = async () => {
   try {
     await api('/api/account/logout', 'POST', {});
-    location.reload();
+    location.assign('/');
   } catch (error) {
     message('workspace-status', error.message, true);
   }
@@ -443,6 +426,7 @@ function fitMap() {
 
 function initMap() {
   state.map = L.map('egypt-map', {scrollWheelZoom: false}).setView([27.15, 30.5], 6);
+  state.map.attributionControl.setPrefix(false);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
   }).addTo(state.map);
@@ -528,9 +512,11 @@ async function drawMap() {
       if (!result.segments.some(segment => segment.estimated)) geometryCache.set(route, result);
     }
     if (epoch !== state.mapEpoch) return;
-    for (const segment of result.segments) L.polyline(segment.points, {
-      color: hue, weight: 4, dashArray: segment.estimated ? '6 6' : null,
-    }).addTo(state.layer);
+    for (const segment of result.segments) {
+      const dashArray = segment.estimated ? '6 6' : null;
+      L.polyline(segment.points, {color: '#161a20', weight: 7, dashArray, interactive: false}).addTo(state.layer);
+      L.polyline(segment.points, {color: hue, weight: 4, dashArray, interactive: false}).addTo(state.layer);
+    }
     $('turns').replaceChildren(...result.turns.map(turn => el('li', turn)));
     $('map-status').textContent = [
       result.segments.some(segment => segment.estimated)
@@ -543,6 +529,9 @@ async function drawMap() {
   }
 }
 
-hydrate(true).catch(error => {
-  if (![401, 503].includes(error.status)) message('auth-message', error.message, true);
-});
+if (document.body.dataset.page === 'workspace') {
+  hydrate(true).catch(error => {
+    if (error.status === 401) location.replace('/sign-in');
+    else message('workspace-load', error.message, true);
+  });
+}

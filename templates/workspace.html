@@ -10,39 +10,55 @@
   <script src="/static/vendor/leaflet.js" defer></script>
   <script src="/static/workspace.js" defer></script>
 </head>
-<body data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">
+<body data-page="{{ page }}" data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">
 <header class="masthead"><a class="brand" href="/"><span>R</span>Routeplan</a>
   <span class="subbrand">Fleet dispatch</span>
   <div class="header-right"><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
 </header>
 <main>
-  <section id="auth" class="auth-layout" aria-labelledby="intro-title">
+  {% if page != 'workspace' %}
+  <section id="auth" class="auth-layout{% if page != 'landing' %} credentials-layout{% endif %}" aria-labelledby="{{ 'intro-title' if page == 'landing' else 'auth-title' }}">
+    <div class="auth-stars" aria-hidden="true"></div>
+    {% if page == 'landing' %}
     <div class="auth-intro">
       <div class="auth-mark" aria-hidden="true">R</div>
       <h1 id="intro-title">Plan the route.<br><span>Dispatch the fleet.</span></h1>
       <p>Coordinate pickups and deliveries across Egypt. Assign routes to drivers with vehicle limits and customer time windows built in.</p>
     </div>
-    <form id="auth-form" class="surface auth-form">
-      <div class="tabs" aria-label="Account action">
-        <button type="button" id="login-tab" aria-pressed="true">Sign in</button>
-        <button type="button" id="signup-tab" aria-pressed="false">Create account</button>
-      </div>
-      <h2 id="auth-title">Sign in to Routeplan</h2>
-      <label id="name-field" hidden>Display name<input name="name" maxlength="180" autocomplete="name"></label>
+    <div class="auth-actions">
+      <a class="auth-cta auth-cta-primary" href="{{ url_for('workspace.create_account') }}">Create account</a>
+      <a class="auth-cta auth-cta-outline" href="{{ url_for('workspace.sign_in') }}">Sign in</a>
+    </div>
+    <a class="auth-demo" href="/demo">Explore the Cairo demo</a>
+    {% else %}
+    {% set signup = page == 'signup' %}
+    <form id="auth-form" class="surface auth-form" data-action="{{ page }}">
+      <div class="auth-mark" aria-hidden="true">R</div>
+      <h1 id="auth-title">{{ 'Create your workspace' if signup else 'Sign in to Routeplan' }}</h1>
+      {% if signup %}<label>Display name<input name="name" maxlength="180" autocomplete="name" required></label>{% endif %}
       <label>Email<input name="email" type="email" required autocomplete="email"></label>
-      <label>Password<input name="password" type="password" minlength="8" maxlength="72" required autocomplete="current-password"></label>
-      <fieldset id="role-field" hidden>
+      <label>Password<input name="password" type="password" minlength="8" maxlength="72" required autocomplete="{{ 'new-password' if signup else 'current-password' }}"></label>
+      {% if signup %}
+      <fieldset>
         <legend>Account type</legend>
-        <label><input type="radio" name="role" value="company">Company <span lang="ar">شركة شحن / متجر</span></label>
+        <label><input type="radio" name="role" value="company" required>Company <span lang="ar">شركة شحن / متجر</span></label>
         <label><input type="radio" name="role" value="courier">Courier <span lang="ar">مندوب توصيل</span></label>
       </fieldset>
-      <button class="primary" id="auth-submit">Sign in</button>
+      {% endif %}
+      <button class="primary" id="auth-submit">{{ 'Create account' if signup else 'Sign in' }}</button>
       {% if mode == 'local' %}<p class="muted">Local demo. Email verification is disabled.</p>{% endif %}
       {% if mode == 'setup' %}<p class="muted">Accounts require a connected Supabase project. The Cairo demo is available now.</p>{% endif %}
       <p id="auth-message" class="status" role="status" hidden></p>
+      <p class="auth-alternate">
+        {% if signup %}Already have an account? <a href="{{ url_for('workspace.sign_in') }}">Sign in</a>
+        {% else %}New to Routeplan? <a href="{{ url_for('workspace.create_account') }}">Create an account</a>{% endif %}
+      </p>
     </form>
-    <a class="auth-demo" href="/demo">Explore the Cairo demo</a>
+    {% endif %}
   </section>
+  {% else %}
+  <p id="workspace-load" class="status workspace-load" role="status">Opening your workspace…</p>
+  {% endif %}
   <section id="workspace" class="app" hidden>
     <div class="workspace-heading">
       <div><h1 id="workspace-title">Dispatch workspace</h1><p id="workspace-copy" class="muted"></p></div>

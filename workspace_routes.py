@@ -5,7 +5,7 @@ from functools import wraps
 import os
 from secrets import compare_digest, token_urlsafe
 
-from flask import Blueprint, g, jsonify, render_template, request, session
+from flask import Blueprint, g, jsonify, redirect, render_template, request, session, url_for
 
 from fleet_solver import solve_dispatch
 from road_network import RoadNetworkError
@@ -71,13 +71,34 @@ def body():
 
 @routes.get("/")
 def home():
+    return render_workspace_page("landing")
+
+
+@routes.get("/sign-in")
+def sign_in():
+    return render_workspace_page("login")
+
+
+@routes.get("/create-account")
+def create_account():
+    return render_workspace_page("signup")
+
+
+@routes.get("/workspace")
+def workspace_page():
+    if not session.get("workspace_token"):
+        return redirect(url_for("workspace.sign_in"))
+    return render_workspace_page("workspace")
+
+
+def render_workspace_page(page):
     mode = "setup"
     try:
         mode = store().mode
     except StoreError:
         pass
     return render_template(
-        "workspace.html", csrf=csrf(), mode=mode, types=TYPES,
+        "workspace.html", csrf=csrf(), mode=mode, page=page, types=TYPES,
         osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
     )
 
