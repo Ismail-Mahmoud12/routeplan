@@ -4,18 +4,28 @@ import csv
 import os
 from dataclasses import asdict, replace
 from math import isfinite
+from secrets import token_urlsafe
 
 from flask import Flask, jsonify, render_template, request
 
 from import_orders import parse_orders
 from road_network import RoadNetworkError, with_road_network
 from routing import Stop, build_scenario, make_scenario, nearest_feasible, optimize, summarize
+from workspace_routes import routes as workspace_routes
 
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
-app.config["MAX_CONTENT_LENGTH"] = 128_000
+app.config.update(
+    MAX_CONTENT_LENGTH=int(os.environ.get("ROUTEPLAN_REQUEST_BYTES", "4000000")),
+    SECRET_KEY=os.environ.get("ROUTEPLAN_SECRET_KEY") or token_urlsafe(48),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")),
+)
+
+app.register_blueprint(workspace_routes)
 
 
-@app.get("/")
+@app.get("/demo")
 def dashboard():
     return render_template("index.html", osrm_url=os.environ.get(
         "OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
@@ -30,7 +40,7 @@ def driver():
 
 @app.errorhandler(413)
 def file_too_large(_):
-    return jsonify(error="The request is too large. Use a CSV under 30 KB."), 413
+    return jsonify(error="The request exceeds the deployment upload size limit."), 413
 
 
 def coordinate(value):

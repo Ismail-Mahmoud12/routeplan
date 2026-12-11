@@ -1,0 +1,163 @@
+"""Role-aware account, draft and dispatch endpoints."""
+
+import csv
+from functools import wraps
+import os
+from secrets import compare_digest, token_urlsafe
+
+from flask import Blueprint, g, jsonify, render_template, request, session
+
+from fleet_solver import solve_dispatch
+from road_network import RoadNetworkError
+from workspace_data import DEFAULT_DEPOT, TYPES, email, label, read_orders, workspace
+from workspace_store import StoreError, make_store
+
+
+routes = Blueprint("workspace", __name__)
+
+
+def store():
+    if "workspace_store" not in g:
+        g.workspace_store = make_store()
+    return g.workspace_store
+
+
+def csrf():
+    if "csrf" not in session:
+        session["csrf"] = token_urlsafe(24)
+    return session["csrf"]
+
+
+def api(signin=True, write=False):
+    def decorate(func):
+        @wraps(func)
+        def handle(*args, **kwargs):
+            try:
+                if write and not compare_digest(
+                    (session.get("csrf") or "-").encode(), request.headers.get("X-CSRF-Token", "").encode()
+                ):
+                    raise StoreError("Refresh the page before submitting this request.", 403)
+                if signin:
+                    g.workspace_token = session.get("workspace_token")
+                    try:
+                        g.account = store().account(g.workspace_token)
+                    except StoreError as error:
+                        refresh = session.get("workspace_refresh")
+                        if error.status != 401 or store().mode != "supabase" or not refresh:
+                            raise
+                        updated = store().refresh(refresh)
+                        session["workspace_token"] = g.workspace_token = updated["access"]
+                        session["workspace_refresh"] = updated["refresh"]
+                        g.account = store().account(g.workspace_token)
+                    if g.account is None:
+                        raise StoreError("Sign in to continue.", 401)
+                return func(*args, **kwargs)
+            except StoreError as error:
+                return jsonify(error=str(error)), error.status
+            except RoadNetworkError as error:
+                return jsonify(error=str(error)), 502
+            except (ValueError, csv.Error) as error:
+                return jsonify(error=str(error)), 400
+        return handle
+    return decorate
+
+
+def body():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        raise ValueError("Enter valid JSON data.")
+    return payload
+
+
+@routes.get("/")
+def home():
+    mode = "setup"
+    try:
+        mode = store().mode
+    except StoreError:
+        pass
+    return render_template(
+        "workspace.html", csrf=csrf(), mode=mode, types=TYPES,
+        osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
+    )
+
+
+@routes.post("/api/account/<action>")
+@api(signin=False, write=True)
+def auth(action):
+    if action == "logout":
+        try:
+            store().logout(session.get("workspace_token"))
+        except StoreError:
+            pass
+        finally:
+            session.clear()
+        return jsonify(csrf=csrf())
+    payload = body()
+    username = email(payload.get("email"))
+    password = payload.get("password", "")
+    if not isinstance(password, str) or not 8 <= len(password.encode()) <= 72:
+        raise ValueError("Use a password between 8 and 72 bytes.")
+    if action == "signup":
+        role = payload.get("role")
+        if role not in ("company", "courier"):
+            raise ValueError("Choose Company or Courier.")
+        token = store().signup(username, password, label(payload.get("name")), role)
+    elif action == "login":
+        token = store().login(username, password)
+    else:
+        return jsonify(error="Unknown account action."), 404
+    session.clear()
+    if isinstance(token, dict):
+        session["workspace_token"] = token["access"]
+        session["workspace_refresh"] = token["refresh"]
+    elif token:
+        session["workspace_token"] = token
+    return jsonify(csrf=csrf(), confirmation_required=token is None)
+
+
+@routes.get("/api/workspace")
+@api()
+def load():
+    return jsonify(
+        account={"name": g.account.name, "role": g.account.role, "email": g.account.email},
+        depot=DEFAULT_DEPOT, **store().load(g.account, g.workspace_token),
+    )
+
+
+@routes.post("/api/workspace/import")
+@api(write=True)
+def import_orders():
+    raw = body().get("csv")
+    if not isinstance(raw, str):
+        raise ValueError("Upload a CSV file.")
+    return jsonify(orders=read_orders(raw))
+
+
+@routes.put("/api/workspace")
+@api(write=True)
+def save():
+    payload = workspace(body(), g.account.role)
+    store().save(g.account, g.workspace_token, payload)
+    return jsonify(workspace=payload)
+
+
+@routes.post("/api/workspace/dispatch")
+@api(write=True)
+def dispatch():
+    payload = workspace(body(), g.account.role)
+    is_company = g.account.role == "company"
+    if is_company and any(not vehicle["driver_email"] or not vehicle["driver_name"]
+                          for vehicle in payload["fleet"]):
+        raise ValueError("Add a driver name and email to each company vehicle.")
+    if not is_company:
+        for vehicle in payload["fleet"]:
+            vehicle["driver_name"] = g.account.name
+            vehicle["driver_email"] = g.account.email
+    use_roads = os.environ.get("ROUTEPLAN_USE_ROADS", "1") != "0"
+    plan = solve_dispatch(payload, use_roads)
+    if is_company and not plan["routes"]:
+        raise ValueError("No orders are assigned. The previous dispatch has been preserved.")
+    payload["plan"] = plan
+    store().save(g.account, g.workspace_token, payload, plan["routes"] if is_company else None)
+    return jsonify(workspace=payload, plan=plan)

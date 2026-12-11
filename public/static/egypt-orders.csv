@@ -1,0 +1,5 @@
+name,priority,parcels,weight_kg,pickup_latitude,pickup_longitude,pickup_start,pickup_end,pickup_address,delivery_latitude,delivery_longitude,delivery_start,delivery_end,delivery_address
+Giza store delivery,urgent,3,4.5,30.0454,31.2395,08:00,10:00,Downtown Cairo,30.0131,31.2089,09:00,12:00,Giza
+Alexandria retail shipment,normal,5,15,30.0454,31.2395,07:00,09:30,Downtown Cairo,31.1977,29.8925,11:00,17:30,Alexandria
+Delta pharmacy shipment,normal,3,5,30.0454,31.2395,08:00,10:00,Downtown Cairo,31.0409,31.3785,10:00,16:30,Mansoura
+Beni Suef retail shipment,normal,2,8,30.0454,31.2395,07:30,10:00,Downtown Cairo,29.0661,31.0998,09:30,16:30,Beni Suef

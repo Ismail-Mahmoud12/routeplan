@@ -1,0 +1,226 @@
+"""Pickup-and-delivery planning with heterogeneous parcel and weight capacities."""
+
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as PoolTimeout, as_completed
+from dataclasses import dataclass
+from math import ceil
+import os
+
+from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+
+from road_network import load_matrix, load_rectangular
+from routing import Stop, estimated_meters
+
+
+@dataclass(frozen=True)
+class Event:
+    point: tuple[float, float]  # latitude, longitude
+    order: int
+    kind: str
+    opens: int
+    closes: int
+    parcels: int
+    grams: int
+
+
+def travel_data(points, use_roads):
+    unique = tuple(dict.fromkeys(points))
+    budget = int(os.environ.get("ROUTEPLAN_MAX_MATRIX_CELLS", "2500000"))
+    if len(unique) ** 2 > budget:
+        raise ValueError("This plan exceeds the configured matrix budget. Split it by depot or planning region.")
+    indices = {point: i for i, point in enumerate(unique)}
+    lookup = [indices[point] for point in points]
+    distances, durations = None, None
+    source = "estimate"
+    if use_roads:
+        try:
+            distances, durations = road_matrix(unique)
+            source = "osrm"
+        except TimeoutError:
+            source = "timeout"
+    if distances is None:
+        places = [Stop("", lng, lat, 0, 0, 0, 0) for lat, lng in unique]
+        distances = [[estimated_meters(a, b) for b in places] for a in places]
+        durations = [[ceil(amount / 500) for amount in row] for row in distances]
+    return distances, durations, lookup, source
+
+
+def road_matrix(points):
+    from time import monotonic
+
+    base = os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/")
+    coordinates = tuple((lng, lat) for lat, lng in points)
+    cache_window = int(monotonic() // 300)
+    size = len(points)
+    if size <= 80:
+        return load_matrix(base, coordinates, cache_window)
+
+    distances = [[0] * size for _ in points]
+    durations = [[0] * size for _ in points]
+    blocks = [coordinates[i:i + 40] for i in range(0, size, 40)]
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
+        pending = {
+            pool.submit(load_rectangular, base, a, b, cache_window): (i * 40, j * 40)
+            for i, a in enumerate(blocks) for j, b in enumerate(blocks)
+        }
+        for job in as_completed(pending, timeout=10):
+            row, col = pending[job]
+            for grid, batch in zip((distances, durations), job.result()):
+                for index, values in enumerate(batch, row):
+                    grid[index][col:col + len(values)] = values
+    except PoolTimeout as error:
+        raise TimeoutError("The road matrix exceeded the planning time budget.") from error
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return distances, durations
+
+
+def initial_routes(fleet, orders, events, distance, duration, lookup):
+    """Provide a feasible paired route seed, even for a large optional order set."""
+    routes = [[] for _ in fleet]
+    available = [0] * len(fleet)
+    previous = [0] * len(fleet)
+    ordered = sorted(range(len(orders)), key=lambda i: (
+        orders[i]["priority"] != "urgent", orders[i]["delivery_end"], orders[i]["pickup_end"],
+    ))
+    for i in ordered:
+        pickup, delivery = 2 * i + 1, 2 * i + 2
+        visit, drop = events[pickup], events[delivery]
+        a, b = lookup[pickup], lookup[delivery]
+        offers = []
+        for k, vehicle in enumerate(fleet):
+            if visit.parcels > vehicle["capacity"] or visit.grams > round(vehicle["max_weight_kg"] * 1000):
+                continue
+            origin = lookup[previous[k]]
+            start = max(visit.opens, available[k] + duration[origin][a])
+            end = max(drop.opens, start + 5 + duration[a][b])
+            if start > visit.closes or end > drop.closes or end + 5 + duration[b][0] > 1439:
+                continue
+            extra = distance[origin][a] + distance[a][b] + distance[b][0] - distance[origin][0]
+            offers.append((extra, end, k))
+        if offers:
+            _, finish, chosen = min(offers)
+            routes[chosen].extend((pickup, delivery))
+            available[chosen] = finish + 5
+            previous[chosen] = delivery
+        elif orders[i]["priority"] == "urgent":
+            return None
+    return routes
+
+
+def solve_dispatch(workspace, use_roads=True):
+    fleet, orders = workspace["fleet"], workspace["orders"]
+    if not fleet or not orders:
+        raise ValueError("Add at least one vehicle and one order.")
+    depot = tuple(workspace["depot"])
+    events = [Event(depot, -1, "depot", 0, 1439, 0, 0)]
+    for i, order in enumerate(orders):
+        load = order["parcels"]
+        weight = round(order["weight_kg"] * 1000)
+        events.extend([
+            Event(tuple(order["pickup"]), i, "pickup", order["pickup_start"], order["pickup_end"], load, weight),
+            Event(tuple(order["delivery"]), i, "delivery", order["delivery_start"], order["delivery_end"], -load, -weight),
+        ])
+    distance, duration, lookup, source = travel_data([event.point for event in events], use_roads)
+    manager = pywrapcp.RoutingIndexManager(len(events), len(fleet), 0)
+    routing = pywrapcp.RoutingModel(manager)
+
+    def distance_at(a, b):
+        return distance[lookup[manager.IndexToNode(a)]][lookup[manager.IndexToNode(b)]]
+
+    routing.SetArcCostEvaluatorOfAllVehicles(routing.RegisterTransitCallback(distance_at))
+
+    def minutes(a, b):
+        first, second = manager.IndexToNode(a), manager.IndexToNode(b)
+        return duration[lookup[first]][lookup[second]] + (0 if first == 0 else 5)
+
+    routing.AddDimension(routing.RegisterTransitCallback(minutes), 1439, 1439, False, "Time")
+    time = routing.GetDimensionOrDie("Time")
+    routing.AddDimensionWithVehicleCapacity(
+        routing.RegisterUnaryTransitCallback(lambda i: events[manager.IndexToNode(i)].parcels),
+        0, [vehicle["capacity"] for vehicle in fleet], True, "Parcels",
+    )
+    routing.AddDimensionWithVehicleCapacity(
+        routing.RegisterUnaryTransitCallback(lambda i: events[manager.IndexToNode(i)].grams),
+        0, [round(vehicle["max_weight_kg"] * 1000) for vehicle in fleet], True, "Weight",
+    )
+    solver = routing.solver()
+    normal_penalty = (max(map(max, distance)) + 1) * (len(events) + len(fleet))
+    urgent_penalty = normal_penalty * (len(orders) + 1)
+    for i, order in enumerate(orders):
+        pickup, delivery = (manager.NodeToIndex(2 * i + offset) for offset in (1, 2))
+        routing.AddPickupAndDelivery(pickup, delivery)
+        solver.Add(routing.VehicleVar(pickup) == routing.VehicleVar(delivery))
+        solver.Add(time.CumulVar(pickup) <= time.CumulVar(delivery) + 1439 * (1 - routing.ActiveVar(pickup)))
+        for index in (pickup, delivery):
+            event = events[manager.IndexToNode(index)]
+            time.CumulVar(index).SetRange(event.opens, event.closes)
+        routing.AddDisjunction([pickup], urgent_penalty if order["priority"] == "urgent" else normal_penalty)
+        routing.AddDisjunction([delivery], 0)
+        if order["priority"] == "urgent":
+            solver.Add(routing.ActiveVar(pickup) == 1)
+
+    for k in range(len(fleet)):
+        routing.AddVariableMinimizedByFinalizer(time.CumulVar(routing.End(k)))
+        routing.AddVariableMaximizedByFinalizer(time.CumulVar(routing.Start(k)))
+    parameters = pywrapcp.DefaultRoutingSearchParameters()
+    parameters.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION
+    parameters.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+    parameters.time_limit.FromMilliseconds(int(os.environ.get("ROUTEPLAN_SOLVE_MS", "3500")))
+    seed = initial_routes(fleet, orders, events, distance, duration, lookup)
+    if seed and any(seed):
+        routing.CloseModelWithParameters(parameters)
+        initial = routing.ReadAssignmentFromRoutes(seed, True)
+        solution = (routing.SolveFromAssignmentWithParameters(initial, parameters) or initial
+                    if initial else routing.SolveWithParameters(parameters))
+    else:
+        solution = routing.SolveWithParameters(parameters)
+    if solution is None:
+        raise ValueError("No feasible plan was found within the search budget. Check urgent windows and vehicle capacities.")
+    assigned = set()
+    routes = []
+    for k, vehicle in enumerate(fleet):
+        index = routing.Start(k)
+        starts_at = solution.Value(time.CumulVar(index))
+        visits, meters, load, peak = [], 0, 0, 0
+        while not routing.IsEnd(index):
+            following = solution.Value(routing.NextVar(index))
+            meters += distance_at(index, following)
+            index = following
+            event = events[manager.IndexToNode(index)]
+            if event.kind == "depot":
+                continue
+            order = orders[event.order]
+            if event.kind == "delivery":
+                assigned.add(event.order)
+            load += event.parcels
+            peak = max(peak, load)
+            visits.append({
+                "order": order["name"], "address": order[f"{event.kind}_address"],
+                "point": event.point, "kind": event.kind, "priority": order["priority"],
+                "time": solution.Value(time.CumulVar(index)), "opens": event.opens,
+                "closes": event.closes, "parcels": abs(event.parcels),
+            })
+        ends_at = solution.Value(time.CumulVar(index))
+        if visits:
+            routes.append({
+                "vehicle": vehicle["name"], "type": vehicle["type"],
+                "driver": vehicle["driver_name"], "driver_email": vehicle["driver_email"],
+                "capacity": vehicle["capacity"], "peak_load": peak,
+                "meters": meters, "cost": meters * vehicle["consumption"] * workspace["fuel_price"] / 100_000,
+                "starts_at": starts_at, "ends_at": ends_at, "minutes": ends_at - starts_at,
+                "depot": depot, "visits": visits, "routing_source": source,
+            })
+    unassigned = [order["name"] for i, order in enumerate(orders) if i not in assigned]
+    rates = {}
+    for priority in ("urgent", "normal"):
+        group = [i for i, order in enumerate(orders) if order["priority"] == priority]
+        rates[priority] = round(100 * sum(i in assigned for i in group) / len(group)) if group else None
+    return {
+        "routes": routes, "unassigned": unassigned, "assigned": len(assigned),
+        "distance_km": round(sum(route["meters"] for route in routes) / 1000, 2),
+        "fuel_cost": round(sum(route["cost"] for route in routes), 2),
+        "utilization": round(100 * sum(route["peak_load"] for route in routes) /
+                             sum(vehicle["capacity"] for vehicle in fleet)),
+        "on_time": rates, "routing_source": source,
+    }

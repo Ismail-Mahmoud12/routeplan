@@ -1,0 +1,88 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from app import app
+from fleet_solver import solve_dispatch
+from workspace_data import read_orders, workspace
+
+
+def sample():
+    return workspace({
+        "depot": [30.0454, 31.2395], "fuel_price": 15,
+        "fleet": [{"name": "Van 1", "type": "van", "capacity": 80, "max_weight_kg": 600,
+                   "consumption": 10, "driver_name": "Driver", "driver_email": "driver@example.com"}],
+        "orders": read_orders(Path("public/static/egypt-orders.csv").read_text()),
+    }, "company")
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = patch.dict("os.environ", {"ROUTEPLAN_SQLITE_PATH": self.tmp.name + "/tests.sqlite",
+                                        "ROUTEPLAN_USE_ROADS": "0", "ROUTEPLAN_SOLVE_MS": "500",
+                                        "SUPABASE_URL": "", "SUPABASE_PUBLISHABLE_KEY": "", "VERCEL": ""})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def signup(self, role, address):
+        client = app.test_client()
+        client.get("/")
+        with client.session_transaction() as data:
+            token = data["csrf"]
+        response = client.post("/api/account/signup", json={
+            "name": role, "email": address, "role": role, "password": "a-safe-example-42",
+        }, headers={"X-CSRF-Token": token})
+        self.assertEqual(response.status_code, 200, response.json)
+        return client, {"X-CSRF-Token": response.json["csrf"]}
+
+    def test_private_assignment_and_draft_persistence(self):
+        company, headers = self.signup("company", "company@example.com")
+        driver, _ = self.signup("courier", "driver@example.com")
+        other, _ = self.signup("courier", "other@example.com")
+        self.assertEqual(company.post("/api/workspace/dispatch", json=sample()).status_code, 403)
+        run = company.post("/api/workspace/dispatch", json=sample(), headers=headers)
+        self.assertEqual(run.status_code, 200, run.json)
+        self.assertGreaterEqual(run.json["plan"]["assigned"], 1)
+        self.assertEqual(run.json["plan"]["on_time"]["urgent"], 100)
+        self.assertEqual(len(driver.get("/api/workspace").json["assignments"]), 1)
+        self.assertEqual(other.get("/api/workspace").json["assignments"], [])
+        self.assertEqual(len(company.get("/api/workspace").json["workspace"]["orders"]), 4)
+        # Failure must not erase an existing route.
+        bad_plan = sample()
+        bad_plan["fleet"][0]["capacity"] = 1
+        failed = company.post("/api/workspace/dispatch", json=bad_plan, headers=headers)
+        self.assertEqual(failed.status_code, 400)
+        self.assertEqual(len(driver.get("/api/workspace").json["assignments"]), 1)
+
+    def test_courier_plan_does_not_publish_company_assignment(self):
+        courier, headers = self.signup("courier", "driver@example.com")
+        data = sample()
+        data["fleet"][0]["driver_email"] = "other@example.com"
+        response = courier.post("/api/workspace/dispatch", json=data, headers=headers)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["plan"]["routes"][0]["driver_email"], "driver@example.com")
+        self.assertEqual(courier.get("/api/workspace").json["assignments"], [])
+
+    def test_pickup_precedes_delivery_and_capacity_is_respected(self):
+        data = sample()
+        data["fleet"] += [{**data["fleet"][0], "type": "motorcycle", "capacity": 4, "max_weight_kg": 8,
+                          "consumption": 3, "name": "Bike"}]
+        plan = solve_dispatch(data, use_roads=False)
+        self.assertGreaterEqual(plan["assigned"], 1)
+        self.assertEqual(plan["on_time"]["urgent"], 100)
+        for route in plan["routes"]:
+            pickups, parcels = set(), 0
+            for stop in route["visits"]:
+                self.assertLessEqual(stop["opens"], stop["time"])
+                self.assertLessEqual(stop["time"], stop["closes"])
+                if stop["kind"] == "pickup":
+                    pickups.add(stop["order"])
+                    parcels += stop["parcels"]
+                else:
+                    self.assertIn(stop["order"], pickups)
+                    parcels -= stop["parcels"]
+                self.assertLessEqual(parcels, route["capacity"])
+            self.assertEqual(parcels, 0)
