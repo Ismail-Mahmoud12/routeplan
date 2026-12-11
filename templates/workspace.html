@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0b">
   <title>Routeplan · Fleet dispatch</title>
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
   <link rel="stylesheet" href="/static/workspace.css">
@@ -15,11 +16,11 @@
   <div class="header-right"><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
 </header>
 <main>
-  <section id="auth" class="auth-layout">
+  <section id="auth" class="auth-layout" aria-labelledby="intro-title">
     <div class="auth-intro">
-      <h1>Plan the route.<br>Dispatch the fleet.</h1>
+      <div class="auth-mark" aria-hidden="true">R</div>
+      <h1 id="intro-title">Plan the route.<br><span>Dispatch the fleet.</span></h1>
       <p>Coordinate pickups and deliveries across Egypt. Assign routes to drivers with vehicle limits and customer time windows built in.</p>
-      <a href="/demo">Explore the Cairo demo →</a>
     </div>
     <form id="auth-form" class="surface auth-form">
       <div class="tabs" aria-label="Account action">
@@ -40,6 +41,7 @@
       {% if mode == 'setup' %}<p class="muted">Accounts require a connected Supabase project. The Cairo demo is available now.</p>{% endif %}
       <p id="auth-message" class="status" role="status" hidden></p>
     </form>
+    <a class="auth-demo" href="/demo">Explore the Cairo demo</a>
   </section>
   <section id="workspace" class="app" hidden>
     <div class="workspace-heading">

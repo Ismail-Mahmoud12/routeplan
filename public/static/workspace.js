@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const color = ['#566b96', '#4e7664', '#a56752', '#71628e', '#5e7281'];
+const color = ['#91b49b', '#84a9d9', '#d79f83', '#b8a2d1', '#d1c37c'];
 const state = {
   csrf: document.body.dataset.csrf, authMode: 'login', account: null, mode: 'planner',
   draft: null, assignments: [], activeRoute: 0, map: null, layer: null,
