@@ -5,6 +5,8 @@ run. It assigns orders to vehicles, sequences stops, and shows when each driver
 is expected to reach a customer. A dispatcher can load a demo or import orders,
 inspect a route on the map, compare two plans, and export the dispatch manifest.
 
+![Routeplan dispatch workspace showing three delivery routes in Cairo](docs/dispatch-workspace.png)
+
 ## Run locally
 
 Use Python 3.12:
