@@ -1,12 +1,15 @@
 """Flask entry point for local runs and Vercel."""
 
 import csv
-from dataclasses import asdict
+import os
+from dataclasses import asdict, replace
+from math import isfinite
 
 from flask import Flask, jsonify, render_template, request
 
 from import_orders import parse_orders
-from routing import build_scenario, make_scenario, nearest_feasible, optimize, summarize
+from road_network import RoadNetworkError, with_road_network
+from routing import Stop, build_scenario, make_scenario, nearest_feasible, optimize, summarize
 
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 app.config["MAX_CONTENT_LENGTH"] = 128_000
@@ -14,12 +17,48 @@ app.config["MAX_CONTENT_LENGTH"] = 128_000
 
 @app.get("/")
 def dashboard():
-    return render_template("index.html")
+    return render_template("index.html", osrm_url=os.environ.get(
+        "OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
+        tile_url=os.environ.get("CARTO_TILE_URL", ""),
+    )
+
+
+@app.get("/driver")
+def driver():
+    return render_template("driver.html")
 
 
 @app.errorhandler(413)
 def file_too_large(_):
     return jsonify(error="The request is too large. Use a CSV under 30 KB."), 413
+
+
+def coordinate(value):
+    if not isinstance(value, list) or len(value) != 2:
+        raise ValueError("Map edits require latitude and longitude.")
+    latitude, longitude = value
+    if (any(type(number) not in (int, float) or not isfinite(number) for number in value)
+            or not -85 <= latitude <= 85 or not -180 <= longitude <= 180):
+        raise ValueError("The map coordinate is out of range.")
+    return latitude, longitude
+
+
+def apply_edits(scenario, payload):
+    stops = list(scenario.stops)
+    if payload.get("depot") is not None:
+        latitude, longitude = coordinate(payload["depot"])
+        stops[0] = replace(stops[0], latitude=latitude, longitude=longitude)
+    additions = payload.get("additions", [])
+    if not isinstance(additions, list) or len(stops) - 1 + len(additions) > 50:
+        raise ValueError("A plan can contain up to 50 orders.")
+    depot = stops[0]
+    for position in additions:
+        latitude, longitude = coordinate(position)
+        stops.append(Stop(f"Map stop {len(stops)}", longitude, latitude, 1,
+                          depot.opens, depot.closes, 5))
+    if additions or payload.get("depot") is not None:
+        return build_scenario(tuple(stops), scenario.capacities)
+    return scenario
 
 
 @app.post("/api/plan")
@@ -42,12 +81,24 @@ def plan():
             make_scenario(preset, vehicles, capacity) if orders is None
             else build_scenario(parse_orders(orders), (capacity,) * vehicles)
         )
+        scenario = apply_edits(scenario, payload)
     except (ValueError, csv.Error) as error:
         return jsonify(error=str(error)), 400
+
+    routing_source = "estimate"
+    if payload.get("road_network") is True:
+        try:
+            scenario = with_road_network(scenario)
+            routing_source = "osrm"
+        except TimeoutError:
+            routing_source = "timeout"
+        except RoadNetworkError as error:
+            return jsonify(error=str(error)), 502
 
     baseline = nearest_feasible(scenario)
     optimized = optimize(scenario, baseline)
     return jsonify(
+        routing_source=routing_source,
         stops=[asdict(stop) for stop in scenario.stops],
         baseline=summarize(scenario, baseline),
         optimized=summarize(scenario, optimized) if optimized is not None else None,

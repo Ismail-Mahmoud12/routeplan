@@ -43,3 +43,28 @@ class PlannerTests(unittest.TestCase):
         result = self.client.post("/api/plan", json={"orders": "invalid"})
         self.assertEqual(result.status_code, 400)
         self.assertIn("columns", result.json["error"])
+
+    def test_map_edits_move_depot_and_add_a_shift_wide_order(self):
+        response = self.client.post("/api/plan", json={
+            "depot": [30.046, 31.241], "additions": [[30.044, 31.240]],
+        })
+        self.assertEqual(response.status_code, 200)
+        stops = response.json["stops"]
+        self.assertEqual((stops[0]["latitude"], stops[0]["longitude"]), (30.046, 31.241))
+        self.assertEqual(stops[-1]["demand"], 1)
+        self.assertEqual((stops[-1]["opens"], stops[-1]["closes"]),
+                         (stops[0]["opens"], stops[0]["closes"]))
+        self.assertEqual(self.client.post("/api/plan", json={"depot": [91, 0]}).status_code, 400)
+
+    def test_road_timeout_uses_estimates_but_provider_error_does_not(self):
+        from unittest.mock import patch
+
+        from road_network import RoadNetworkError
+
+        with patch("app.with_road_network", side_effect=TimeoutError):
+            fallback = self.client.post("/api/plan", json={"road_network": True})
+        self.assertEqual(fallback.status_code, 200)
+        self.assertEqual(fallback.json["routing_source"], "timeout")
+        with patch("app.with_road_network", side_effect=RoadNetworkError("No route")):
+            error = self.client.post("/api/plan", json={"road_network": True})
+        self.assertEqual(error.status_code, 502)

@@ -3,7 +3,10 @@
 Routeplan helps local retailers and delivery teams plan a single-depot delivery
 run. It assigns orders to vehicles, sequences stops, and shows when each driver
 is expected to reach a customer. A dispatcher can load a demo or import orders,
-inspect a route on the map, compare two plans, and export the dispatch manifest.
+inspect a route on the map, compare fuel costs in EGP, and share or print a
+driver manifest. Click the map to add a one-parcel stop or drag the depot to
+test a new warehouse location. New stops use the depot shift as their
+delivery window and five minutes of service.
 
 ![Routeplan dispatch workspace showing three delivery routes in Cairo](docs/dispatch-workspace.png)
 
@@ -46,16 +49,32 @@ at shift start and return by shift end. Guided local search has a 1.1-second
 budget. The baseline greedily picks the nearest feasible remaining stop.
 Percentage savings appear only when both plans serve all orders.
 
-In the default simulated Cairo case, the baseline covered all 15 orders at
-63.7 km and the solver covered the same 15 at 55.4 km, a 13.0% reduction.
+The bundled Cairo snapshot uses OSRM road data. On that snapshot, both plans
+cover all 15 orders. OR-Tools reduces planned distance from 108.5 km to
+82.1 km and estimated fuel cost by EGP 39.64 at the default assumptions.
+The browser automatically recomputes the plan on load.
 
 ## Scope
 
-The model estimates distances using geodesic distance × 1.25, and time
-using an assumed 30 km/h. The map shows links between stops. Street-level routes,
-traffic-aware ETAs, accounts, and shared dispatch history are outside this version.
-Uploaded order data is processed per request and is not saved by the app.
-The basemap is provided by OpenStreetMap contributors.
+The browser requests street geometries from OSRM and sends the solver's
+coordinates to the planning API to obtain a directed OSRM road matrix.
+Fuel cost equals distance in kilometers times consumption in liters per
+100 km divided by 100, times fuel price. The fuel inputs default to
+15 EGP/L and 10 L/100 km. Road data does not include live congestion.
+
+OSRM's public endpoint is used by default for demonstration. Configure
+`OSRM_BASE_URL` with a permitted instance for sustained traffic, and allow
+CORS for browser geometry requests. If a geometry request times out, a
+dashed connector indicates the fallback. Other road errors are surfaced.
+A matrix timeout uses the documented geodesic estimate with a 1.25 detour
+factor and 30 km/h speed. Unreachable stops produce an actionable error.
+
+Set `CARTO_TILE_URL` to a licensed CARTO Positron raster tile template.
+The default is a monochrome OpenStreetMap basemap. Order names are not sent
+to OSRM. Coordinates sent to the public OSRM endpoint should be appropriate
+to share with that provider. A driver link is a shareable snapshot with
+the itinerary in its URL fragment. Share it with the intended driver.
+The app does not save uploaded order data or maintain shared dispatch history.
 
 ## Verify and deploy
 

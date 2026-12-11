@@ -6,4 +6,4 @@ requires-python = ">=3.12,<3.13"
 dependencies = ["Flask==3.1.3", "ortools==9.15.6755"]
 
 [tool.setuptools]
-py-modules = ["app", "routing", "import_orders"]
+py-modules = ["app", "routing", "import_orders", "road_network"]

@@ -3,67 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Routeplan assigns deliveries to vehicles around capacity and customer time windows.">
-  <title>Route planner · Routeplan</title>
+  <meta name="description" content="Plan last-mile delivery routes around fleet capacity and customer time windows.">
+  <title>Dispatch workspace · Routeplan</title>
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/vendor/leaflet.js" defer></script>
   <script src="/static/planner.js" defer></script>
 </head>
-<body>
+<body class="dispatch-page" data-osrm="{{ osrm_url }}" data-tiles="{{ tile_url }}">
   <header class="top">
-    <div class="top-inner">
-      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">R</span>Routeplan</a>
-      <span class="top-divider"></span><span class="top-label">Dispatch workspace</span>
-      <a class="sample-link" href="/static/sample-orders.csv" download>Sample CSV <span aria-hidden="true">↓</span></a>
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">R</span>Routeplan</a>
+    <select id="preset" form="settings" aria-label="Order source"><option value="standard">Cairo demo · 15 orders</option><option value="tight">Tight windows · 15 orders</option><option value="mini">Quick check · 4 orders</option><option value="imported" hidden>Imported orders</option></select>
+    <div class="top-actions">
+      <label class="button secondary upload" for="orders" tabindex="0" role="button">Import CSV</label>
+      <input class="visually-hidden" id="orders" type="file" accept=".csv,text/csv" tabindex="-1">
+      <button class="button secondary" id="export" disabled>Export Dispatch</button>
+      <button class="button primary" id="run" type="submit" form="settings">Optimize Routes</button>
     </div>
   </header>
-  <main>
-    <section class="intro">
-      <div><p class="eyebrow">LAST-MILE OPERATIONS</p><h1>Route planner</h1>
-      <p class="subhead">Plan a delivery run around vehicle capacity and customer time windows.</p></div>
-      <button class="button secondary" id="export" disabled>↓ Export dispatch CSV</button>
-    </section>
-    <form id="settings" class="settings panel">
-      <div class="dataset-field"><label for="preset">Order source</label>
-        <select id="preset"><option value="standard">Cairo demo · 15 orders</option><option value="tight">Tight windows · 15 orders</option><option value="mini">Quick check · 4 orders</option><option value="imported" hidden>Imported orders</option></select>
-      </div>
-      <div class="fleet-field"><label for="vehicles">Vehicles</label><input id="vehicles" type="number" min="1" max="12" value="3" required></div>
-      <div class="fleet-field"><label for="capacity">Parcels / vehicle</label><input id="capacity" type="number" min="1" max="500" value="16" required></div>
-      <label class="button secondary upload" for="orders" tabindex="0">↑ Import orders</label>
-      <input class="visually-hidden" id="orders" type="file" accept=".csv,text/csv" tabindex="-1">
-      <button class="button primary" id="run" type="submit">Optimize routes</button>
-    </form>
-    <p id="status" role="status" hidden></p>
-    <section id="metrics" class="metrics" aria-label="Route summary" aria-live="polite">
-      <div class="metric panel"><span>Total distance</span><strong>—</strong></div>
-      <div class="metric panel"><span>Orders assigned</span><strong>—</strong></div>
-      <div class="metric panel"><span>Fleet time</span><strong>—</strong></div>
-      <div class="metric panel"><span>Distance saved</span><strong>—</strong></div>
-    </section>
-    <div class="dispatch">
-      <section class="panel map-panel">
-        <div class="heading"><div><h2>Dispatch map</h2><p id="map-caption">Estimated links between stops</p></div>
-          <div class="switcher" aria-label="Plan comparison">
-            <button id="optimized" type="button" aria-pressed="true">Optimized</button>
-            <button id="baseline" type="button" aria-pressed="false">Baseline</button>
-          </div>
-        </div>
-        <div id="map" aria-label="Interactive delivery map"></div>
-        <footer class="map-footer"><span><i class="depot-dot"></i> Depot</span><span><i class="unassigned-dot"></i> Unassigned</span><span>Distances and times are estimates</span><button id="fit" type="button">Reset view</button></footer>
+  <div id="progress" class="progress" hidden></div>
+  <main class="workspace">
+    <aside class="sidebar" aria-label="Fleet settings and routes">
+      <section class="sidebar-section">
+        <div class="section-title"><h1>Dispatch workspace</h1></div>
+        <form id="settings" class="settings">
+          <label>Vehicles<input id="vehicles" type="number" min="1" max="12" value="3" required></label>
+          <label>Parcels / vehicle<input id="capacity" type="number" min="1" max="500" value="16" required></label>
+          <label>Fuel price <small>EGP/L</small><input id="fuel-price" type="number" min="0" max="1000" value="15.0" step="0.1" required></label>
+          <label>Consumption <small>L/100 km</small><input id="consumption" type="number" min="0" max="100" value="10.0" step="0.1" required></label>
+        </form>
+        <p class="helper"><a href="/static/sample-orders.csv" download>Download sample CSV</a> <button id="reset-edits" type="button" class="plain">Reset map edits</button></p>
       </section>
-      <section class="panel fleet-panel">
-        <div class="heading"><div><h2>Fleet routes</h2><p id="fleet-caption">Select a vehicle to inspect its stops.</p></div></div>
+      <section class="sidebar-section fleet-panel">
+        <div class="section-title"><h2>Fleet routes</h2><p id="fleet-caption"></p></div>
         <div id="fleet"></div>
         <div id="comparison" class="comparison"></div>
       </section>
+      <output id="status" role="status" hidden></output>
+    </aside>
+    <div class="main-area">
+      <section id="metrics" class="metrics" aria-label="Route summary" aria-live="polite" aria-busy="true">
+        {% for label in ('Total distance', 'Estimated fuel cost', 'Fleet utilization', 'On-time rate') %}
+        <div class="metric"><span>{{ label }}</span><div class="skeleton"></div></div>
+        {% endfor %}
+      </section>
+      <div class="dispatch">
+        <section class="map-panel" aria-label="Dispatch map">
+          <div id="map" aria-label="Interactive delivery map"></div>
+          <div class="map-tools">
+            <div class="switcher" aria-label="Compare plans">
+              <button id="optimized" type="button" aria-pressed="true">Optimized</button>
+              <button id="baseline" type="button" aria-pressed="false">Baseline</button>
+            </div>
+            <button class="button secondary" id="fit" type="button">Reset view</button>
+          </div>
+          <p id="map-caption" class="map-caption" role="status">Loading Cairo routes…</p>
+        </section>
+        <section class="schedule" aria-label="Delivery manifest">
+          <div class="heading"><div><h2>Delivery manifest</h2><p id="manifest-caption"></p></div><span id="route-filter"></span></div>
+          <div class="table-wrap"><table><thead><tr><th>Vehicle</th><th>Stop</th><th>Destination</th><th>Arrival</th><th>Service</th><th>Window</th><th>Parcels</th><th>Status</th></tr></thead>
+            <tbody id="manifest"></tbody></table></div>
+        </section>
+      </div>
     </div>
-    <section class="panel schedule">
-      <div class="heading"><div><h2>Delivery manifest</h2><p id="manifest-caption">Arrival and service times for the selected routes.</p></div><span id="route-filter"></span></div>
-      <div class="table-wrap"><table><thead><tr><th>Vehicle</th><th>Sequence</th><th>Stop</th><th>Arrival</th><th>Service starts</th><th>Time window</th><th>Parcels</th></tr></thead>
-        <tbody id="manifest"></tbody></table></div>
-    </section>
-    <footer class="page-footer"><span>Routeplan</span><span>Routing by Google OR-Tools</span></footer>
   </main>
 </body>
 </html>
