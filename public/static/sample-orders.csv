@@ -1,0 +1,6 @@
+type,name,latitude,longitude,parcels,opens,closes,service_minutes
+depot,Downtown depot,30.0454,31.2395,0,09:00,15:00,0
+order,Zamalek,30.0699,31.2185,3,09:00,11:00,5
+order,Garden City,30.0310,31.2322,2,09:00,11:30,5
+order,Abbasia,30.0754,31.2830,4,09:00,11:30,5
+order,Dokki,30.0373,31.2021,2,09:25,11:40,5
