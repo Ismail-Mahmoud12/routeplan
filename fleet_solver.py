@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as PoolTimeout, as_completed
 from dataclasses import dataclass
+from datetime import date
 from math import ceil
 import os
 
@@ -81,7 +82,7 @@ def initial_routes(fleet, orders, events, distance, duration, lookup):
     available = [0] * len(fleet)
     previous = [0] * len(fleet)
     ordered = sorted(range(len(orders)), key=lambda i: (
-        orders[i]["priority"] != "urgent", orders[i]["delivery_end"], orders[i]["pickup_end"],
+        orders[i]["priority"] != "urgent", events[2 * i + 2].closes, events[2 * i + 1].closes,
     ))
     for i in ordered:
         pickup, delivery = 2 * i + 1, 2 * i + 2
@@ -94,7 +95,7 @@ def initial_routes(fleet, orders, events, distance, duration, lookup):
             origin = lookup[previous[k]]
             start = max(visit.opens, available[k] + duration[origin][a])
             end = max(drop.opens, start + 5 + duration[a][b])
-            if start > visit.closes or end > drop.closes or end + 5 + duration[b][0] > 1439:
+            if start > visit.closes or end > drop.closes or end + 5 + duration[b][0] > events[0].closes:
                 continue
             extra = distance[origin][a] + distance[a][b] + distance[b][0] - distance[origin][0]
             offers.append((extra, end, k))
@@ -113,14 +114,23 @@ def solve_dispatch(workspace, use_roads=True):
     if not fleet or not orders:
         raise ValueError("Add at least one vehicle and one order.")
     depot = tuple(workspace["depot"])
-    events = [Event(depot, -1, "depot", 0, 1439, 0, 0)]
+    dates = [date.fromisoformat(value) for order in orders
+             for key, value in order.items() if key.endswith("_date") and value]
+    start_date = min(dates) if dates else None
+    horizon = (max(dates) - start_date).days * 1440 + 1439 if start_date else 1439
+    events = [Event(depot, -1, "depot", 0, horizon, 0, 0)]
+
     for i, order in enumerate(orders):
         load = order["parcels"]
         weight = round(order["weight_kg"] * 1000)
-        events.extend([
-            Event(tuple(order["pickup"]), i, "pickup", order["pickup_start"], order["pickup_end"], load, weight),
-            Event(tuple(order["delivery"]), i, "delivery", order["delivery_start"], order["delivery_end"], -load, -weight),
-        ])
+        for kind, direction in (("pickup", 1), ("delivery", -1)):
+            window = []
+            for edge in ("start", "end"):
+                key = f"{kind}_{edge}"
+                day = order.get(f"{key}_date")
+                offset = (date.fromisoformat(day) - start_date).days * 1440 if day else 0
+                window.append(offset + order[key])
+            events.append(Event(tuple(order[kind]), i, kind, *window, direction * load, direction * weight))
     distance, duration, lookup, source = travel_data([event.point for event in events], use_roads)
     manager = pywrapcp.RoutingIndexManager(len(events), len(fleet), 0)
     routing = pywrapcp.RoutingModel(manager)
@@ -134,7 +144,7 @@ def solve_dispatch(workspace, use_roads=True):
         first, second = manager.IndexToNode(a), manager.IndexToNode(b)
         return duration[lookup[first]][lookup[second]] + (0 if first == 0 else 5)
 
-    routing.AddDimension(routing.RegisterTransitCallback(minutes), 1439, 1439, False, "Time")
+    routing.AddDimension(routing.RegisterTransitCallback(minutes), horizon, horizon, False, "Time")
     time = routing.GetDimensionOrDie("Time")
     routing.AddDimensionWithVehicleCapacity(
         routing.RegisterUnaryTransitCallback(lambda i: events[manager.IndexToNode(i)].parcels),
@@ -151,7 +161,7 @@ def solve_dispatch(workspace, use_roads=True):
         pickup, delivery = (manager.NodeToIndex(2 * i + offset) for offset in (1, 2))
         routing.AddPickupAndDelivery(pickup, delivery)
         solver.Add(routing.VehicleVar(pickup) == routing.VehicleVar(delivery))
-        solver.Add(time.CumulVar(pickup) <= time.CumulVar(delivery) + 1439 * (1 - routing.ActiveVar(pickup)))
+        solver.Add(time.CumulVar(pickup) <= time.CumulVar(delivery) + horizon * (1 - routing.ActiveVar(pickup)))
         for index in (pickup, delivery):
             event = events[manager.IndexToNode(index)]
             time.CumulVar(index).SetRange(event.opens, event.closes)
@@ -210,6 +220,7 @@ def solve_dispatch(workspace, use_roads=True):
                 "meters": meters, "cost": meters * vehicle["consumption"] * workspace["fuel_price"] / 100_000,
                 "starts_at": starts_at, "ends_at": ends_at, "minutes": ends_at - starts_at,
                 "depot": depot, "visits": visits, "routing_source": source,
+                "start_date": start_date.isoformat() if start_date else None,
             })
     unassigned = [order["name"] for i, order in enumerate(orders) if i not in assigned]
     rates = {}

@@ -1,6 +1,7 @@
 """Validation shared by manual editing, bulk import and dispatch."""
 
 import csv
+from datetime import date
 from io import StringIO
 from math import isfinite
 import re
@@ -81,9 +82,25 @@ def order(value):
         result[event] = point(value.get(event))
         result[f"{event}_address"] = label(value.get(f"{event}_address"), required=False)
         opening, closing = (clock(value.get(f"{event}_{edge}")) for edge in ("start", "end"))
-        if opening > closing:
+        date_keys = [f"{event}_{edge}_date" for edge in ("start", "end")]
+        dates = [value.get(key) for key in date_keys]
+        if any(dates):
+            try:
+                days = [date.fromisoformat(day) for day in dates]
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"Enter valid start and end dates for {event}.") from error
+            result.update(zip(date_keys, [day.isoformat() for day in days]))
+        else:
+            days = [date.min, date.min]
+        if (days[0], opening) > (days[1], closing):
             raise ValueError(f"The {event} window ends before it opens.")
         result[f"{event}_start"], result[f"{event}_end"] = opening, closing
+    if any(key.endswith("_date") for key in result):
+        if "pickup_start_date" not in result or "delivery_end_date" not in result:
+            raise ValueError("Enter dates for both pickup and delivery.")
+        if (result["pickup_start_date"], result["pickup_start"]) > (
+                result["delivery_end_date"], result["delivery_end"]):
+            raise ValueError("The delivery window closes before pickup can start.")
     return result
 
 
@@ -99,6 +116,7 @@ def workspace(value, role):
     return {
         "fleet": fleet, "orders": [order(row) for row in value["orders"]],
         "depot": point(value.get("depot", DEFAULT_DEPOT)),
+        "depot_address": label(value.get("depot_address"), required=False),
         "fuel_price": number(value.get("fuel_price", 15), 0, 1000),
     }
 

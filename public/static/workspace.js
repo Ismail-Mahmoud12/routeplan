@@ -20,6 +20,15 @@ function el(tag, text, cls) {
 const clock = minutes => typeof minutes === 'string' ? minutes : [
   Math.floor(minutes / 60), minutes % 60,
 ].map(value => String(value).padStart(2, '0')).join(':');
+const cairoDay = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Africa/Cairo'}).format(new Date());
+const scheduleTime = (value, route) => {
+  if (!route.start_date) return clock(value);
+  const day = new Date(route.start_date + 'T00:00:00Z');
+  day.setUTCDate(day.getUTCDate() + Math.floor(value / 1440));
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric',
+  }).format(day) + ' ' + clock(value % 1440);
+};
 const distance = meters => (meters / 1000).toFixed(1) + ' km';
 
 async function api(url, method = 'GET', payload) {
@@ -222,12 +231,12 @@ function render() {
     ? 'Company dispatches for your email will appear here.' : 'Optimize your orders to generate routes.', 'muted'));
   const route = selected();
   $('manifest-info').textContent = route ? route.visits.filter(visit => visit.kind === 'delivery').length +
-    ' orders · Depart ' + clock(route.starts_at) + ' · Return ' + clock(route.ends_at)
+    ' orders · Depart ' + scheduleTime(route.starts_at, route) + ' · Return ' + scheduleTime(route.ends_at, route)
     : 'Select an assigned route to view pickup and delivery times.';
   $('stops').replaceChildren(...(route?.visits || []).map((visit, index) => {
     const row = el('tr');
     row.append(...[index + 1, visit.order, visit.kind === 'pickup' ? 'Pickup' : 'Delivery',
-      clock(visit.time), clock(visit.opens) + '–' + clock(visit.closes),
+      scheduleTime(visit.time, route), scheduleTime(visit.opens, route) + ' – ' + scheduleTime(visit.closes, route),
       visit.priority === 'urgent' ? 'Urgent' : 'Normal'].map(value => el('td', value)));
     return row;
   }));
@@ -243,6 +252,7 @@ function changed() {
 }
 
 function syncDepot() {
+  $('depot-address').value = state.draft.depot_address || '';
   $('depot-lat').value = state.draft.depot[0];
   $('depot-lng').value = state.draft.depot[1];
 }
@@ -254,9 +264,10 @@ function readSettings() {
   }
   state.draft.fuel_price = fields[0].valueAsNumber;
   state.draft.depot = [fields[1].valueAsNumber, fields[2].valueAsNumber];
+  state.draft.depot_address = $('depot-address').value.trim();
 }
 
-for (const id of ['fuel-price', 'depot-lat', 'depot-lng']) $(id).addEventListener('change', () => {
+for (const id of ['fuel-price', 'depot-lat', 'depot-lng', 'depot-address']) $(id).addEventListener('change', () => {
   try {
     readSettings();
     changed();
@@ -320,10 +331,13 @@ vehicleForm.onsubmit = event => {
 };
 
 const orderForm = $('order-form');
+let orderEditorVersion = 0;
 function openOrder(index, delivery) {
   if (state.busy) return;
   state.editing = index;
+  orderEditorVersion++;
   orderForm.reset();
+  $('order-error').hidden = true;
   const existing = state.draft.orders[index];
   const data = existing || {pickup: state.draft.depot, delivery: delivery || ['', ''],
                             pickup_start: '08:00', pickup_end: '12:00',
@@ -331,8 +345,13 @@ function openOrder(index, delivery) {
   for (const kind of ['pickup','delivery']) {
     orderForm.elements[kind + '_lat'].value = data[kind][0];
     orderForm.elements[kind + '_lng'].value = data[kind][1];
-    for (const edge of ['start','end']) orderForm.elements[kind + '_' + edge].value = clock(data[kind + '_' + edge]);
-    orderForm.elements[kind + '_address'].value = data[kind + '_address'] || '';
+    const today = cairoDay();
+    for (const edge of ['start', 'end']) {
+      const field = kind + '_' + edge;
+      orderForm.elements[field].value = clock(data[field]);
+      orderForm.elements[field + '_date'].value = data[field + '_date'] || today;
+    }
+    orderForm.elements[kind + '_address'].value = data[kind + '_address'] || (!existing && kind === 'pickup' ? state.draft.depot_address : '') || '';
     $(kind + '-matches').hidden = true;
   }
   if (existing) for (const key of ['name','priority','parcels','weight_kg']) orderForm.elements[key].value = existing[key];
@@ -343,6 +362,15 @@ $('add-order').onclick = () => openOrder(null);
 orderForm.onsubmit = event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(orderForm));
+  const timeAt = field => data[field + '_date'] + 'T' + data[field];
+  const error = ['pickup', 'delivery'].find(kind => timeAt(kind + '_end') < timeAt(kind + '_start'));
+  if (error || timeAt('delivery_end') < timeAt('pickup_start')) {
+    $('order-error').textContent = error
+      ? 'The ' + error + ' window ends before it starts.'
+      : 'The delivery window closes before pickup can start.';
+    $('order-error').hidden = false;
+    return;
+  }
   for (const kind of ['pickup','delivery']) {
     data[kind] = [Number(data[kind + '_lat']), Number(data[kind + '_lng'])];
     delete data[kind + '_lat'];
@@ -357,7 +385,10 @@ orderForm.onsubmit = event => {
 for (const button of document.querySelectorAll('.search-address')) {
   button.onclick = async () => {
     const kind = button.dataset.kind;
-    const raw = orderForm.elements[kind + '_address'].value.trim();
+    const depot = kind === 'depot';
+    const version = orderEditorVersion;
+    const address = depot ? $('depot-address') : orderForm.elements[kind + '_address'];
+    const raw = address.value.trim();
     const list = $(kind + '-matches');
     list.hidden = false;
     list.replaceChildren(el('p', raw ? 'Searching Egypt…' : 'Enter a street or area first.'));
@@ -369,18 +400,31 @@ for (const button of document.querySelectorAll('.search-address')) {
         {signal: AbortSignal.timeout(6000)});
       if (!response.ok) throw new Error('Address search is unavailable. Enter coordinates or use the map.');
       const matches = await response.json();
+      if (!depot && version !== orderEditorVersion) return;
       list.replaceChildren(...matches.map(match => {
         const option = el('button', match.display_name);
         option.type = 'button';
         option.onclick = () => {
-          orderForm.elements[kind + '_lat'].value = match.lat;
-          orderForm.elements[kind + '_lng'].value = match.lon;
+          const lat = depot ? $('depot-lat') : orderForm.elements[kind + '_lat'];
+          const lng = depot ? $('depot-lng') : orderForm.elements[kind + '_lng'];
+          lat.value = match.lat;
+          lng.value = match.lon;
+          if (depot) {
+            address.value = match.display_name.slice(0, address.maxLength);
+            try {
+              readSettings();
+              changed();
+            } catch (error) {
+              message('workspace-status', error.message, true);
+            }
+          }
           list.hidden = true;
         };
         return option;
       }));
       if (!matches.length) list.append(el('p', 'No matches in Egypt. Enter coordinates or use the map.'));
     } catch (error) {
+      if (!depot && version !== orderEditorVersion) return;
       list.replaceChildren(el('p', error.name === 'TimeoutError' ? 'Address search timed out.' : error.message));
     } finally {
       button.disabled = false;
@@ -483,7 +527,7 @@ async function drawMap() {
   const hue = color[state.activeRoute % color.length];
   state.map.pin(route.depot, 'D', 'Fleet depot', null, true);
   route.visits.forEach((visit, index) => state.map.pin(visit.point, index + 1,
-    visit.order + ' · ' + visit.kind + ' ' + clock(visit.time) + (visit.address ? ' · ' + visit.address : ''), hue));
+    visit.order + ' · ' + visit.kind + ' ' + scheduleTime(visit.time, route) + (visit.address ? ' · ' + visit.address : ''), hue));
   fitMap();
   $('map-status').textContent = 'Loading street paths…';
   try {

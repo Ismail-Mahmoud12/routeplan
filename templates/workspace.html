@@ -82,7 +82,11 @@
           <div class="row spread"><h2>Vehicles</h2><button id="add-vehicle">Add vehicle</button></div>
           <div id="fleet-list" class="item-list"></div>
           <label>Fuel price (EGP/L)<input id="fuel-price" type="number" min="0" max="1000" step="0.1"></label>
-          <details class="depot-settings"><summary>Fleet depot</summary><div class="field-grid">
+          <details class="depot-settings"><summary>Fleet depot</summary>
+            <label>Address <span class="muted">(optional)</span><input id="depot-address" maxlength="180"></label>
+            <button class="search-address" type="button" data-kind="depot">Find address in Egypt</button>
+            <div class="search-results" id="depot-matches" aria-live="polite" hidden></div>
+            <div class="field-grid">
             <label>Latitude<input id="depot-lat" type="number" step="any" min="-85" max="85"></label>
             <label>Longitude<input id="depot-lng" type="number" step="any" min="-180" max="180"></label>
           </div></details>
@@ -142,11 +146,14 @@
     <div class="field-grid">
       <label>Latitude<input name="{{ kind }}_lat" type="number" min="-85" max="85" step="any" required></label>
       <label>Longitude<input name="{{ kind }}_lng" type="number" min="-180" max="180" step="any" required></label>
+      <label>Start date<input name="{{ kind }}_start_date" type="date" min="0001-01-01" max="9999-12-31" required></label>
+      <label>End date<input name="{{ kind }}_end_date" type="date" min="0001-01-01" max="9999-12-31" required></label>
       <label>Window starts<input name="{{ kind }}_start" type="time" required></label>
       <label>Window ends<input name="{{ kind }}_end" type="time" required></label>
     </div>
   </fieldset>
   {% endfor %}
+  <p id="order-error" class="status" role="alert" hidden></p>
   <button class="primary">Save order</button>
 </form></dialog>
 </body></html>
