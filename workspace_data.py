@@ -144,3 +144,27 @@ def read_orders(raw):
     if not result:
         raise ValueError("Upload at least one order.")
     return result
+
+
+def read_fleet(raw):
+    reader = csv.DictReader(StringIO(raw.lstrip("\ufeff")), strict=True)
+    required = {"type", "name", "capacity", "max_weight_kg", "consumption",
+                "driver_name", "driver_email"}
+    fields = reader.fieldnames or []
+    if not required.issubset(fields) or len(fields) != len(set(fields)):
+        raise ValueError("Use the column headers in the sample fleet CSV.")
+    fleet = []
+    try:
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError("Each row must use the same columns as the header.")
+            row["type"] = row["type"].strip().lower()
+            entry = vehicle(row)
+            if not entry["driver_name"] or not entry["driver_email"]:
+                raise ValueError("Enter a driver name and email for every vehicle.")
+            fleet.append(entry)
+    except (ValueError, csv.Error) as error:
+        raise ValueError(f"CSV line {reader.line_num}: {error}") from error
+    if not fleet:
+        raise ValueError("Upload at least one vehicle.")
+    return fleet

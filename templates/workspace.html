@@ -122,6 +122,12 @@
 </main>
 <dialog id="vehicle-dialog"><form id="vehicle-form">
   <div class="panel-head"><h2>Vehicle</h2><button type="button" data-close>Close</button></div>
+  <div id="fleet-import" class="row file-actions" hidden>
+    <button type="button" id="fleet-import-button">Import Fleet CSV</button>
+    <input id="fleet-import-file" type="file" accept=".csv,text/csv" hidden>
+    <a href="/static/sample-fleet.csv" download>Sample fleet CSV</a>
+  </div>
+  <p id="fleet-import-status" class="status" role="status" hidden></p>
   <label>Vehicle name<input name="name" required maxlength="180"></label>
   <label>Type<select name="type">{% for value, spec in types.items() %}<option value="{{ value }}" data-capacity="{{ spec[1] }}" data-weight="{{ spec[2] }}" data-consumption="{{ spec[3] }}">{{ spec[0] }}</option>{% endfor %}</select></label>
   <div class="field-grid">

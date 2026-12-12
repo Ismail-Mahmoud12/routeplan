@@ -57,17 +57,19 @@ function message(id, text = '', error = false) {
   node.hidden = !text;
 }
 
-async function task(action, label, after = '') {
+async function task(action, label, after = '', progress = 'workspace-status') {
   if (state.busy) return;
   state.busy = true;
   for (const id of ['dispatch','save-draft','refresh-routes','add-order','add-vehicle',
     'assigned-tab','independent-tab','pick-map','csv-import']) $(id).disabled = true;
-  message('workspace-status', label);
+  message(progress, label);
   try {
     const result = await action();
+    if (progress !== 'workspace-status') message(progress);
     message('workspace-status', typeof after === 'function' ? after(result) : after);
   } catch (error) {
-    message('workspace-status', error.name === 'TimeoutError'
+    const dialog = $(progress).closest('dialog');
+    message(dialog && !dialog.open ? 'workspace-status' : progress, error.name === 'TimeoutError'
       ? 'This request reached its time limit. Try a smaller batch or a dedicated routing server.'
       : error.message, true);
   } finally {
@@ -319,6 +321,8 @@ function openVehicle(index) {
   vehicleForm.reset();
   defaults();
   $('driver-fields').hidden = isCourier();
+  $('fleet-import').hidden = isCourier() || index !== null;
+  message('fleet-import-status');
   vehicleForm.elements.driver_name.required = vehicleForm.elements.driver_email.required = !isCourier();
   const existing = state.draft.fleet[index];
   if (existing) for (const [key, value] of Object.entries(existing)) vehicleForm.elements[key].value = value;
@@ -326,8 +330,25 @@ function openVehicle(index) {
 }
 
 $('add-vehicle').onclick = () => openVehicle(null);
+$('fleet-import-button').onclick = () => {
+  if (!state.busy) $('fleet-import-file').click();
+};
+$('fleet-import-file').onchange = event => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (!file) return;
+  task(async () => {
+    const result = await api('/api/workspace/fleet/import', 'POST', {csv: await file.text()});
+    state.draft.fleet = state.draft.fleet.concat(result.fleet);
+    $('vehicle-dialog').close();
+    changed();
+    return result.fleet.length;
+  }, 'Validating fleet CSV…', count => count + (count === 1 ? ' vehicle added.' : ' vehicles added.') +
+    ' Save or optimize to store the draft.', 'fleet-import-status');
+};
 vehicleForm.onsubmit = event => {
   event.preventDefault();
+  if (state.busy) return;
   const data = Object.fromEntries(new FormData(vehicleForm));
   if (state.editing === null) state.draft.fleet.push(data);
   else state.draft.fleet[state.editing] = data;

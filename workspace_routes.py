@@ -9,7 +9,7 @@ from flask import Blueprint, g, jsonify, redirect, render_template, request, ses
 
 from fleet_solver import solve_dispatch
 from road_network import RoadNetworkError
-from workspace_data import DEFAULT_DEPOT, TYPES, email, label, read_orders, workspace
+from workspace_data import DEFAULT_DEPOT, TYPES, email, label, read_fleet, read_orders, workspace
 from workspace_store import StoreError, make_store
 
 
@@ -157,6 +157,17 @@ def import_orders():
     if not isinstance(raw, str):
         raise ValueError("Upload a CSV file.")
     return jsonify(orders=read_orders(raw))
+
+
+@routes.post("/api/workspace/fleet/import")
+@api(write=True)
+def import_fleet():
+    if g.account.role != "company":
+        raise StoreError("Fleet import is available in company workspaces.", 403)
+    raw = body().get("csv")
+    if not isinstance(raw, str):
+        raise ValueError("Upload a CSV file.")
+    return jsonify(fleet=read_fleet(raw))
 
 
 @routes.put("/api/workspace")
