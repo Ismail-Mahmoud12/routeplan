@@ -109,7 +109,7 @@ def initial_routes(fleet, orders, events, distance, duration, lookup):
     return routes
 
 
-def solve_dispatch(workspace, use_roads=True):
+def prepare_dispatch(workspace, use_roads):
     fleet, orders = workspace["fleet"], workspace["orders"]
     if not fleet or not orders:
         raise ValueError("Add at least one vehicle and one order.")
@@ -132,6 +132,29 @@ def solve_dispatch(workspace, use_roads=True):
                 window.append(offset + order[key])
             events.append(Event(tuple(order[kind]), i, kind, *window, direction * load, direction * weight))
     distance, duration, lookup, source = travel_data([event.point for event in events], use_roads)
+    return DispatchProblem(events, distance, duration, lookup, source, start_date)
+
+
+@dataclass
+class DispatchProblem:
+    events: list
+    distance: list
+    duration: list
+    lookup: list
+    source: str
+    start_date: date | None
+
+
+class NoFeasiblePlan(ValueError):
+    pass
+
+
+def solve_dispatch(workspace, use_roads=True, problem=None):
+    fleet = workspace["fleet"]
+    orders = workspace["orders"]
+    problem = problem or prepare_dispatch(workspace, use_roads)
+    events, distance, duration, lookup = problem.events, problem.distance, problem.duration, problem.lookup
+    horizon = events[0].closes
     manager = pywrapcp.RoutingIndexManager(len(events), len(fleet), 0)
     routing = pywrapcp.RoutingModel(manager)
 
@@ -186,13 +209,13 @@ def solve_dispatch(workspace, use_roads=True):
     else:
         solution = routing.SolveWithParameters(parameters)
     if solution is None:
-        raise ValueError("No feasible plan was found within the search budget. Check urgent windows and vehicle capacities.")
+        raise NoFeasiblePlan("No feasible plan was found within the search budget. Check urgent windows and vehicle capacities.")
     assigned = set()
     routes = []
     for k, vehicle in enumerate(fleet):
         index = routing.Start(k)
         starts_at = solution.Value(time.CumulVar(index))
-        visits, meters, load, peak = [], 0, 0, 0
+        visits, meters = [], 0
         while not routing.IsEnd(index):
             following = solution.Value(routing.NextVar(index))
             meters += distance_at(index, following)
@@ -203,25 +226,38 @@ def solve_dispatch(workspace, use_roads=True):
             order = orders[event.order]
             if event.kind == "delivery":
                 assigned.add(event.order)
-            load += event.parcels
-            peak = max(peak, load)
-            visits.append({
-                "order": order["name"], "address": order[f"{event.kind}_address"],
-                "point": event.point, "kind": event.kind, "priority": order["priority"],
-                "time": solution.Value(time.CumulVar(index)), "opens": event.opens,
-                "closes": event.closes, "parcels": abs(event.parcels),
-            })
-        ends_at = solution.Value(time.CumulVar(index))
+            visits.append(dispatch_visit(event, order, solution.Value(time.CumulVar(index))))
         if visits:
-            routes.append({
-                "vehicle": vehicle["name"], "type": vehicle["type"],
-                "driver": vehicle["driver_name"], "driver_email": vehicle["driver_email"],
-                "capacity": vehicle["capacity"], "peak_load": peak,
-                "meters": meters, "cost": meters * vehicle["consumption"] * workspace["fuel_price"] / 100_000,
-                "starts_at": starts_at, "ends_at": ends_at, "minutes": ends_at - starts_at,
-                "depot": depot, "visits": visits, "routing_source": source,
-                "start_date": start_date.isoformat() if start_date else None,
-            })
+            ends_at = solution.Value(time.CumulVar(index))
+            routes.append(dispatch_route(workspace, problem, vehicle, visits, meters, starts_at, ends_at))
+    return summarize_dispatch(fleet, orders, routes, assigned, problem.source)
+
+
+def dispatch_visit(event, order, minute):
+    return {
+        "order": order["name"], "order_index": event.order, "address": order[f"{event.kind}_address"],
+        "point": event.point, "kind": event.kind, "priority": order["priority"],
+        "time": minute, "opens": event.opens, "closes": event.closes, "parcels": abs(event.parcels),
+    }
+
+
+def dispatch_route(workspace, problem, vehicle, visits, meters, starts_at, ends_at):
+    load = peak = 0
+    for visit in visits:
+        load += visit["parcels"] if visit["kind"] == "pickup" else -visit["parcels"]
+        peak = max(peak, load)
+    return {
+        "vehicle": vehicle["name"], "type": vehicle["type"],
+        "driver": vehicle["driver_name"], "driver_email": vehicle["driver_email"],
+        "capacity": vehicle["capacity"], "peak_load": peak,
+        "meters": meters, "cost": meters * vehicle["consumption"] * workspace["fuel_price"] / 100_000,
+        "starts_at": starts_at, "ends_at": ends_at, "minutes": ends_at - starts_at,
+        "depot": problem.events[0].point, "visits": visits, "routing_source": problem.source,
+        "start_date": problem.start_date.isoformat() if problem.start_date else None,
+    }
+
+
+def summarize_dispatch(fleet, orders, routes, assigned, source):
     unassigned = [order["name"] for i, order in enumerate(orders) if i not in assigned]
     rates = {}
     for priority in ("urgent", "normal"):

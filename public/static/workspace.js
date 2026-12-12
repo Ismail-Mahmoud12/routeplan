@@ -88,6 +88,7 @@ async function hydrate(open = false) {
   state.dirty = false;
   if (open) state.mode = data.account.role === 'courier' ? 'assigned' : 'planner';
   $('identity').textContent = data.account.name;
+  $('compare-nav').hidden = data.account.role !== 'company';
   $('logout').hidden = false;
   $('workspace-load').hidden = true;
   $('workspace').hidden = false;
@@ -500,39 +501,6 @@ async function initMap() {
   };
 }
 
-async function fetchGeometry(route, signal) {
-  const points = [route.depot, ...route.visits.map(visit => visit.point), route.depot];
-  const segments = [];
-  const turns = [];
-  for (let start = 0; start < points.length - 1; start += 29) {
-    if (signal.aborted) throw signal.reason;
-    const batch = points.slice(start, start + 30);
-    const coords = batch.map(([lat, lng]) => lng.toFixed(6) + ',' + lat.toFixed(6)).join(';');
-    try {
-      const response = await fetch(document.body.dataset.osrm + '/route/v1/driving/' + coords +
-        '?overview=full&geometries=geojson&steps=true', {signal});
-      if ([408, 504].includes(response.status)) throw new DOMException('Timed out', 'TimeoutError');
-      if (!response.ok) throw new Error('Street routing is unavailable.');
-      const result = (await response.json()).routes?.[0];
-      const pairs = result?.geometry?.coordinates;
-      if (!Array.isArray(pairs) || pairs.length < 2) throw new Error('No usable street path returned.');
-      segments.push({points: pairs.map(([lng, lat]) => [lat, lng]), estimated: false});
-      for (const leg of result.legs || []) {
-        for (const step of leg.steps || []) {
-          const direction = step.maneuver?.modifier ? ' ' + step.maneuver.modifier : '';
-          turns.push((step.maneuver?.type || 'Continue') + direction +
-            (step.name ? ' · ' + step.name : '') + ' · ' + Math.round(step.distance) + ' m');
-        }
-      }
-    } catch (error) {
-      if (error.name !== 'TimeoutError') throw error;
-      segments.push({points: points.slice(start), estimated: true});
-      break;
-    }
-  }
-  return {segments, turns};
-}
-
 async function drawMap() {
   state.geometryController?.abort();
   const epoch = ++state.mapEpoch;
@@ -561,7 +529,7 @@ async function drawMap() {
     if (!result) {
       const controller = new AbortController();
       state.geometryController = controller;
-      result = await fetchGeometry(route, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
+      result = await fetchStreetGeometry(route, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
       if (!result.segments.some(segment => segment.estimated)) geometryCache.set(route, result);
     }
     if (epoch !== state.mapEpoch) return;

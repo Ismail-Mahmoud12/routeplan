@@ -2,12 +2,14 @@
 
 import csv
 from functools import wraps
+from pathlib import Path
 import os
 from secrets import compare_digest, token_urlsafe
 
-from flask import Blueprint, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, session, url_for
 
 from fleet_solver import solve_dispatch
+from plan_comparison import compare_dispatch
 from road_network import RoadNetworkError
 from workspace_data import DEFAULT_DEPOT, TYPES, email, label, read_fleet, read_orders, workspace
 from workspace_store import StoreError, make_store
@@ -91,16 +93,28 @@ def workspace_page():
     return render_workspace_page("workspace")
 
 
+@routes.get("/workspace/compare")
+def comparison_page():
+    if not session.get("workspace_token"):
+        return redirect(url_for("workspace.sign_in"))
+    return render_template("comparison.html", csrf=csrf(), google_maps_key=preview_map_key(),
+                           osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"))
+
+
+def preview_map_key():
+    if (os.environ.get("VERCEL_ENV") == "preview"
+            and os.environ.get("VERCEL_GIT_COMMIT_REF") == "preview/waitlist-style"):
+        return os.environ.get("GOOGLE_MAPS_API_KEY")
+    return None
+
+
 def render_workspace_page(page):
     mode = "setup"
     try:
         mode = store().mode
     except StoreError:
         pass
-    google_maps_key = None
-    if (page == "workspace" and os.environ.get("VERCEL_ENV") == "preview"
-            and os.environ.get("VERCEL_GIT_COMMIT_REF") == "preview/waitlist-style"):
-        google_maps_key = os.environ.get("GOOGLE_MAPS_API_KEY")
+    google_maps_key = preview_map_key() if page == "workspace" else None
     return render_template(
         "workspace.html", google_maps_key=google_maps_key, csrf=csrf(), mode=mode, page=page, types=TYPES,
         osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
@@ -168,6 +182,37 @@ def import_fleet():
     if not isinstance(raw, str):
         raise ValueError("Upload a CSV file.")
     return jsonify(fleet=read_fleet(raw))
+
+
+@routes.post("/api/workspace/compare")
+@api(write=True)
+def compare():
+    if g.account.role != "company":
+        raise StoreError("Plan comparison is available in company workspaces.", 403)
+    data = body()
+    source = data.get("source")
+    if source == "workspace":
+        draft = store().load(g.account, g.workspace_token)["workspace"]
+        if not draft:
+            raise ValueError("Save a workspace with vehicles and orders first.")
+    elif source == "sample":
+        static = Path(current_app.static_folder)
+        draft = {
+            "orders": read_orders((static / "comparison-orders.csv").read_text(encoding="utf-8")),
+            "fleet": read_fleet((static / "comparison-fleet.csv").read_text(encoding="utf-8")),
+        }
+    elif source == "csv":
+        orders, fleet = data.get("orders"), data.get("fleet")
+        if not isinstance(orders, str) or not isinstance(fleet, str):
+            raise ValueError("Upload both the orders and fleet CSVs.")
+        draft = {
+            "orders": read_orders(orders), "fleet": read_fleet(fleet),
+            "depot": data.get("depot", DEFAULT_DEPOT), "fuel_price": data.get("fuel_price", 15),
+        }
+    else:
+        raise ValueError("Choose a dataset.")
+    payload = workspace(draft, g.account.role)
+    return jsonify(compare_dispatch(payload, use_roads=os.environ.get("ROUTEPLAN_USE_ROADS", "1") != "0"))
 
 
 @routes.put("/api/workspace")

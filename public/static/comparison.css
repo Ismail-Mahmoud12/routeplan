@@ -1,0 +1,40 @@
+.comparison { width: min(100% - 36px, 1320px); margin-inline: auto; }
+.comparison-heading { margin-bottom: 14px; }
+.comparison-heading h1 { margin: 0 0 3px; font-size: clamp(24px, 4vw, 34px); }
+.comparison-inputs, .comparison-summary { padding: 15px; }
+.comparison-form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.comparison-form-row label { flex: 1 1 175px; min-width: 0; }
+.comparison-form-row input { width: 100%; }
+.comparison-inputs details, .comparison-inputs #upload-fields { margin-top: 10px; }
+.comparison-inputs details > div { margin-top: 6px; }
+.comparison-downloads { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 12px; }
+#comparison-status { margin-top: 8px; }
+#comparison-status[data-error=true] { color: #ffb09c; }
+.comparison-toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-block: 16px 9px; }
+.comparison-toolbar .tabs { flex-wrap: wrap; }
+.comparison-toolbar .tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.comparison-vehicle { min-width: min(180px, 100%); }
+.comparison-map#egypt-map { height: clamp(310px, 50vh, 510px); }
+.comparison-section { margin-block: 18px; }
+.comparison-section h2, .comparison-summary h2 { margin-bottom: 8px; }
+.comparison-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.comparison-chart { padding: 12px; }
+.comparison-chart h3 { margin: 0 0 8px; }
+.comparison-chart-row { border: 1px solid transparent; border-radius: 7px; padding: 5px; }
+.comparison-chart-row.selected { border-color: var(--line); background: var(--raised); }
+.comparison-chart-label { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; }
+.comparison-chart-track { height: 5px; background: var(--line); border-radius: 6px; margin-top: 4px; }
+.comparison-chart-bar { display: block; height: 100%; background: #bbc2c4; border-radius: inherit; }
+.comparison-chart-row.selected .comparison-chart-bar { background: var(--accent); }
+.comparison-summary #comparison-winner { font-size: 15px; font-weight: 700; }
+.comparison-summary #comparison-savings { margin-top: 4px; }
+.comparison-methodology { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 12px; }
+.comparison-methodology dl { margin: 8px 0 0; }
+.comparison-methodology dt { font-weight: 650; }
+.comparison-methodology dd { color: var(--muted); margin: 0 0 5px; }
+@media (max-width: 600px) {
+  .comparison { width: calc(100% - 24px); }
+  .comparison-map-panel .panel-head { flex-wrap: wrap; }
+  .comparison-toolbar .tabs { gap: 4px; }
+  .comparison-toolbar .tabs button { padding-inline: 7px; }
+}

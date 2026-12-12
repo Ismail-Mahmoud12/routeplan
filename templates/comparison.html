@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0b">
+  <title>Compare plans · Routeplan</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="/static/workspace.css">
+  <link rel="stylesheet" href="/static/comparison.css">
+  <script src="/static/vendor/leaflet.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js" defer></script>
+  <script src="/static/basemap.js" defer></script>
+  <script src="/static/workspace-map.js" defer></script>
+  <script src="/static/comparison.js" defer></script>
+</head>
+<body data-csrf="{{ csrf }}" data-osrm="{{ osrm }}">
+<header class="masthead">
+  <a class="brand" href="/"><span>R</span>Routeplan</a>
+  <span class="subbrand">Fleet dispatch</span>
+  <nav class="header-right" aria-label="Workspace"><a href="{{ url_for('workspace.workspace_page') }}">Workspace</a><a href="{{ url_for('workspace.comparison_page') }}" aria-current="page">Compare plans</a></nav>
+</header>
+<main class="comparison app">
+  <section class="comparison-heading">
+    <h1>Compare dispatch plans</h1>
+    <p class="muted">Compare coverage, distance, fleet time, and fuel estimates on the same orders and vehicles.</p>
+  </section>
+  <form id="compare-form" class="surface comparison-inputs">
+    <div class="comparison-form-row">
+      <label>Dataset
+        <select id="dataset">
+          <option value="sample">Egypt sample · 300 orders · 20 vehicles</option>
+          <option value="workspace">Saved company workspace</option>
+          <option value="csv">Upload orders and fleet CSVs</option>
+        </select>
+      </label>
+      <button class="primary" id="run-compare">Run comparison</button>
+    </div>
+    <div class="comparison-downloads">
+      <a href="/static/comparison-orders.csv" download>Sample orders CSV</a>
+      <a href="/static/comparison-fleet.csv" download>Sample fleet CSV</a>
+    </div>
+    <div id="upload-fields" hidden>
+      <div class="comparison-form-row">
+        <label>Orders CSV<input id="comparison-orders" type="file" accept=".csv,text/csv"></label>
+        <label>Fleet CSV<input id="comparison-fleet" type="file" accept=".csv,text/csv"></label>
+      </div>
+      <details>
+        <summary>Depot and fuel settings</summary>
+        <div class="comparison-form-row">
+          <label>Depot latitude<input id="comparison-lat" type="number" min="-85" max="85" step="any" value="30.0454"></label>
+          <label>Depot longitude<input id="comparison-lng" type="number" min="-180" max="180" step="any" value="31.2395"></label>
+          <label>Fuel price (EGP/L)<input id="comparison-fuel" type="number" min="0" max="1000" step="any" value="15"></label>
+        </div>
+      </details>
+    </div>
+    <p id="comparison-status" class="muted" role="status" hidden></p>
+  </form>
+  <div id="comparison-results" hidden>
+    <div class="comparison-toolbar">
+      <div id="comparison-methods" class="tabs" role="group" aria-label="Compared methods">
+        <button type="button" data-method="manual" aria-pressed="true">Manual Baseline</button>
+        <button type="button" data-method="nearest" aria-pressed="false">Nearest Feasible</button>
+        <button type="button" data-method="ortools" aria-pressed="false">OR-Tools</button>
+      </div>
+      <p id="comparison-source" class="muted"></p>
+    </div>
+    <div id="comparison-kpis" class="kpis"></div>
+    <section class="surface map-panel comparison-map-panel">
+      <div class="panel-head"><div><h2 id="comparison-map-title">Routes</h2><p id="comparison-map-insight" class="muted"></p></div>
+        <label class="comparison-vehicle">Route view<select id="comparison-vehicle"></select></label>
+      </div>
+      <div id="egypt-map" class="comparison-map" aria-label="Comparison route map"{% if google_maps_key %} data-google-maps-key="{{ google_maps_key }}"{% endif %}></div>
+      <div class="map-footer">
+        <p id="comparison-map-status" class="map-status" role="status"></p>
+        <span class="map-credit" id="map-credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></span>
+      </div>
+    </section>
+    <section class="comparison-section" aria-labelledby="comparison-chart-heading">
+      <h2 id="comparison-chart-heading">Performance by method</h2>
+      <div id="comparison-charts" class="comparison-charts"></div>
+    </section>
+    <section class="surface comparison-summary" aria-labelledby="comparison-summary-heading">
+      <h2 id="comparison-summary-heading">Result summary</h2>
+      <p id="comparison-winner"></p>
+      <p id="comparison-savings" class="muted"></p>
+      <details class="comparison-methodology">
+        <summary>How the comparison works</summary>
+        <dl>
+          <dt>Manual Baseline</dt><dd>Processes orders in CSV or workspace order. Each goes to the first vehicle that can complete both stops.</dd>
+          <dt>Nearest Feasible</dt><dd>The next available vehicle takes the closest feasible pickup on its earliest feasible service day. Urgent orders break distance ties.</dd>
+          <dt>OR-Tools</dt><dd>Searches the fleet jointly to reduce distance while requiring every urgent order to be served.</dd>
+          <dt>Ranking</dt><dd>More urgent orders on time, then more orders on time. With identical served orders, lower estimated fuel cost wins, followed by distance and total fleet time.</dd>
+          <dt>Fleet time</dt><dd>Sum of each used vehicle’s time between departure and return, including service and waiting.</dd>
+        </dl>
+      </details>
+    </section>
+  </div>
+</main>
+</body>
+</html>

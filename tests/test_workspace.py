@@ -57,6 +57,25 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(failed.status_code, 400)
         self.assertEqual(len(driver.get("/api/workspace").json["assignments"]), 1)
 
+    def test_comparison_keeps_dispatch_draft_and_assignments_separate(self):
+        company, headers = self.signup("company", "compare@example.com")
+        courier, courier_headers = self.signup("courier", "driver@example.com")
+        self.assertEqual(company.put("/api/workspace", json=sample(), headers=headers).status_code, 200)
+        before = company.get("/api/workspace").json["workspace"]
+        comparison = company.post("/api/workspace/compare", json={"source": "workspace"}, headers=headers)
+        self.assertEqual(comparison.status_code, 200, comparison.json)
+        result = comparison.json
+        self.assertEqual(set(result["plans"]), {"manual", "nearest", "ortools"})
+        for plan in result["plans"].values():
+            self.assertEqual(plan["routing_source"], result["routing_source"])
+            self.assertEqual(plan["assigned"] + len(plan["unassigned"]), result["order_count"])
+            for route in plan["routes"]:
+                self.assertTrue(all(stop["opens"] <= stop["time"] <= stop["closes"] for stop in route["visits"]))
+        self.assertEqual(company.get("/api/workspace").json["workspace"], before)
+        self.assertEqual(courier.get("/api/workspace").json["assignments"], [])
+        self.assertEqual(courier.post("/api/workspace/compare", json={"source": "sample"},
+                                      headers=courier_headers).status_code, 403)
+
     def test_courier_plan_does_not_publish_company_assignment(self):
         courier, headers = self.signup("courier", "driver@example.com")
         data = sample()

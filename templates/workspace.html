@@ -20,7 +20,7 @@
 <body data-page="{{ page }}" data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">
 <header class="masthead"><a class="brand" href="/"><span>R</span>Routeplan</a>
   <span class="subbrand">Fleet dispatch</span>
-  <div class="header-right"><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
+  <div class="header-right"><a id="compare-nav" href="{{ url_for('workspace.comparison_page') }}" hidden>Compare plans</a><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
 </header>
 <main>
   {% if page != 'workspace' %}

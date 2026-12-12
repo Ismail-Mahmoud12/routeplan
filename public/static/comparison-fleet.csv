@@ -1,0 +1,21 @@
+type,name,capacity,max_weight_kg,consumption,driver_name,driver_email
+van,Van 01,55,500,10,Van Test Driver 01,van-01@example.com
+van,Van 02,55,500,10,Van Test Driver 02,van-02@example.com
+van,Van 03,55,500,10,Van Test Driver 03,van-03@example.com
+van,Van 04,55,500,10,Van Test Driver 04,van-04@example.com
+van,Van 05,55,500,10,Van Test Driver 05,van-05@example.com
+van,Van 06,55,500,10,Van Test Driver 06,van-06@example.com
+van,Van 07,55,500,10,Van Test Driver 07,van-07@example.com
+van,Van 08,55,500,10,Van Test Driver 08,van-08@example.com
+van,Van 09,55,500,10,Van Test Driver 09,van-09@example.com
+van,Van 10,55,500,10,Van Test Driver 10,van-10@example.com
+van,Van 11,55,500,10,Van Test Driver 11,van-11@example.com
+van,Van 12,55,500,10,Van Test Driver 12,van-12@example.com
+van,Van 13,55,500,10,Van Test Driver 13,van-13@example.com
+van,Van 14,55,500,10,Van Test Driver 14,van-14@example.com
+van,Van 15,55,500,10,Van Test Driver 15,van-15@example.com
+pickup,Pickup 01,90,850,14,Pickup Test Driver 01,pickup-01@example.com
+pickup,Pickup 02,90,850,14,Pickup Test Driver 02,pickup-02@example.com
+pickup,Pickup 03,90,850,14,Pickup Test Driver 03,pickup-03@example.com
+pickup,Pickup 04,90,850,14,Pickup Test Driver 04,pickup-04@example.com
+pickup,Pickup 05,90,850,14,Pickup Test Driver 05,pickup-05@example.com
