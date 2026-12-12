@@ -105,7 +105,9 @@ def comparison_page():
 def workspace_map_key():
     environment = os.environ.get("VERCEL_ENV")
     preview = environment == "preview" and os.environ.get("VERCEL_GIT_COMMIT_REF") == "preview/waitlist-style"
-    if environment == "production" or preview:
+    if environment == "production":
+        return os.environ.get("GOOGLE_MAPS_API_KEY_PRODUCTION") or os.environ.get("GOOGLE_MAPS_API_KEY")
+    if preview:
         return os.environ.get("GOOGLE_MAPS_API_KEY")
     return None
 
