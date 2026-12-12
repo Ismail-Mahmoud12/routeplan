@@ -98,13 +98,14 @@ def comparison_page():
     if not session.get("workspace_token"):
         return redirect(url_for("workspace.sign_in"))
     return render_template("comparison.html", page="comparison", types=TYPES,
-                           csrf=csrf(), google_maps_key=preview_map_key(),
+                           csrf=csrf(), google_maps_key=workspace_map_key(),
                            osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"))
 
 
-def preview_map_key():
-    if (os.environ.get("VERCEL_ENV") == "preview"
-            and os.environ.get("VERCEL_GIT_COMMIT_REF") == "preview/waitlist-style"):
+def workspace_map_key():
+    environment = os.environ.get("VERCEL_ENV")
+    preview = environment == "preview" and os.environ.get("VERCEL_GIT_COMMIT_REF") == "preview/waitlist-style"
+    if environment == "production" or preview:
         return os.environ.get("GOOGLE_MAPS_API_KEY")
     return None
 
@@ -115,7 +116,7 @@ def render_workspace_page(page):
         mode = store().mode
     except StoreError:
         pass
-    google_maps_key = preview_map_key() if page == "workspace" else None
+    google_maps_key = workspace_map_key() if page == "workspace" else None
     return render_template(
         "workspace.html", google_maps_key=google_maps_key, csrf=csrf(), mode=mode, page=page, types=TYPES,
         osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
