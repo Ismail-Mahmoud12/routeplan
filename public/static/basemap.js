@@ -11,7 +11,7 @@ function addStreetBasemap(map, {credit, rasterUrl} = {}) {
     attribution: rasterCredit,
     maxZoom: 19,
   });
-  if (rasterUrl || !L.maplibreGL || !window.WebGL2RenderingContext ||
+  if (rasterUrl || !window.maplibregl || !L.maplibreGL || !window.WebGL2RenderingContext ||
       !document.createElement('canvas').getContext('webgl2')) {
     raster.addTo(map);
     return;
