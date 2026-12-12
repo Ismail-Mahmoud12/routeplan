@@ -103,7 +103,7 @@ main { width: min(1500px,calc(100% - 36px)); margin-inline: auto; }
 .surface { background: var(--surface); border: 1px solid var(--line); border-radius: 11px; min-width: 0; box-shadow: 0 2px 10px #0003; }
 .auth-form {
   width: min(100%, 390px);
-  padding: 18px;
+  padding: clamp(21px, 5vw, 26px);
   display: grid;
   gap: 11px;
   background: #111315f5;
@@ -158,10 +158,10 @@ fieldset label span { color: var(--muted); font-weight: 500; }
 .right-pane { display: grid; gap: 10px; min-width: 0; }
 .map-panel { overflow: hidden; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 13px; }
-#egypt-map { height: clamp(310px, 47vh, 540px); background: #282e33; isolation: isolate; }
-#egypt-map .leaflet-tile-pane { filter: grayscale(1) invert(1) contrast(.72) brightness(1.34); }
+#egypt-map { height: clamp(310px, 47vh, 540px); background: #f2f4f5; isolation: isolate; }
 .map-status,.manifest .muted { font-size: 11px; color: var(--muted); }
-.map-status { padding: 7px 12px; }
+.map-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 7px 12px; }
+.map-credit { font-size: 10px; color: var(--muted); }
 .stop-pin { border-radius: 50%; background: var(--pin,#111827); color: white; border: 2px solid white; display: grid; place-items: center; font-size: 11px; font-weight: 750; box-shadow: 0 1px 4px #11182780; }
 .stop-pin.depot { border-radius: 6px; }
 .table-wrap { overflow: auto; max-height: 310px; }
@@ -189,12 +189,10 @@ dialog .panel-head { padding: 0; }
 
 #egypt-map .leaflet-popup-content-wrapper,
 #egypt-map .leaflet-popup-tip,
-#egypt-map .leaflet-control-zoom a,
-#egypt-map .leaflet-control-attribution {
-  background: var(--surface); color: #f2f3ed;
+#egypt-map .leaflet-control-zoom a {
+  background: #fff; color: #171b20;
 }
-#egypt-map .leaflet-control-zoom a { border-color: var(--line); }
-#egypt-map .leaflet-control-attribution a { color: var(--accent); }
+#egypt-map .leaflet-control-zoom a { border-color: #dfe3e6; }
 
 .kpi,.map-panel,.sidebar,.manifest {
   border-color: #dff19c38;

@@ -425,11 +425,8 @@ function fitMap() {
 }
 
 function initMap() {
-  state.map = L.map('egypt-map', {scrollWheelZoom: false}).setView([27.15, 30.5], 6);
-  state.map.attributionControl.setPrefix(false);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
-  }).addTo(state.map);
+  state.map = L.map('egypt-map', {scrollWheelZoom: false, attributionControl: false}).setView([27.15, 30.5], 6);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(state.map);
   state.layer = L.layerGroup().addTo(state.map);
   state.map.on('click', ({latlng}) => {
     if (!state.mapPick || state.mode === 'assigned' || state.busy) return;
