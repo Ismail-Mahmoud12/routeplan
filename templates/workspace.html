@@ -6,8 +6,14 @@
   <meta name="theme-color" content="#090a0b">
   <title>Routeplan · Fleet dispatch</title>
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  {% if page == "workspace" %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">{% endif %}
   <link rel="stylesheet" href="/static/workspace.css">
   <script src="/static/vendor/leaflet.js" defer></script>
+  {% if page == "workspace" %}
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js" defer></script>
+  <script src="/static/basemap.js" defer></script>
+  {% endif %}
   <script src="/static/workspace.js" defer></script>
 </head>
 <body data-page="{{ page }}" data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">
@@ -95,7 +101,9 @@
           <div id="egypt-map" aria-label="Egypt route map"></div>
           <div class="map-footer">
             <p id="map-status" class="map-status" role="status"></p>
-            <a class="map-credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+            <span class="map-credit" id="map-credit">
+              <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+            </span>
           </div>
         </section>
         <section class="surface manifest">

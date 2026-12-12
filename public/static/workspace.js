@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const color = ['#f1f68a', '#6cf5c4', '#78dbff', '#d0a7ff', '#ffac83'];
+const color = ['#2468d8', '#00836f', '#7446b4', '#a04c13', '#aa3864'];
 const state = {
   csrf: document.body.dataset.csrf, account: null, mode: 'planner',
   draft: null, assignments: [], activeRoute: 0, map: null, layer: null,
@@ -426,7 +426,7 @@ function fitMap() {
 
 function initMap() {
   state.map = L.map('egypt-map', {scrollWheelZoom: false, attributionControl: false}).setView([27.15, 30.5], 6);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(state.map);
+  addStreetBasemap(state.map, {credit: $('map-credit')});
   state.layer = L.layerGroup().addTo(state.map);
   state.map.on('click', ({latlng}) => {
     if (!state.mapPick || state.mode === 'assigned' || state.busy) return;
@@ -511,8 +511,8 @@ async function drawMap() {
     if (epoch !== state.mapEpoch) return;
     for (const segment of result.segments) {
       const dashArray = segment.estimated ? '6 6' : null;
-      L.polyline(segment.points, {color: '#161a20', weight: 7, dashArray, interactive: false}).addTo(state.layer);
-      L.polyline(segment.points, {color: hue, weight: 4, dashArray, interactive: false}).addTo(state.layer);
+      L.polyline(segment.points, {color: '#fff', weight: 9, dashArray, interactive: false}).addTo(state.layer);
+      L.polyline(segment.points, {color: hue, weight: 6, dashArray, interactive: false}).addTo(state.layer);
     }
     $('turns').replaceChildren(...result.turns.map(turn => el('li', turn)));
     $('map-status').textContent = [

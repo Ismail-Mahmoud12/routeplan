@@ -163,7 +163,7 @@ fieldset label span { color: var(--muted); font-weight: 500; }
 .map-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 7px 12px; }
 .map-credit { font-size: 10px; color: var(--muted); }
 .stop-pin { border-radius: 50%; background: var(--pin,#111827); color: white; border: 2px solid white; display: grid; place-items: center; font-size: 11px; font-weight: 750; box-shadow: 0 1px 4px #11182780; }
-.stop-pin.depot { border-radius: 6px; }
+.stop-pin.depot { border-radius: 6px; background: #a8333a; }
 .table-wrap { overflow: auto; max-height: 310px; }
 table { width: 100%; border-spacing: 0; white-space: nowrap; text-align: left; font-size: 12px; }
 th,td { padding: 8px 11px; border-top: 1px solid var(--line); }
@@ -199,4 +199,3 @@ dialog .panel-head { padding: 0; }
   box-shadow: 0 0 0 1px #dff19c0b inset, 0 0 16px #e8ff8411;
 }
 .map-panel { border-color: #dff19c4d; }
-.stop-pin:not(.depot) { color: #17201b; border-color: #252c2d; }

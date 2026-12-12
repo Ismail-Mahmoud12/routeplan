@@ -1,7 +1,7 @@
 'use strict';
 
 const byId = id => document.getElementById(id);
-const palette = ['#536a9b', '#487261', '#a26450', '#65578c', '#8b566d', '#53683e',
+const palette = ['#2468d8', '#00836f', '#a04c13', '#7446b4', '#aa3864', '#53683e',
                  '#3e7280', '#7a6845', '#884f49', '#796997', '#426b70', '#5c6376'];
 const labels = {optimized: 'OR-Tools', baseline: 'Nearest feasible'};
 const state = {data: null, plan: 'optimized', vehicle: null, imported: null,
@@ -11,12 +11,8 @@ const markers = new Map();
 const config = byId('settings');
 const map = L.map('map', {scrollWheelZoom: false, zoomControl: false}).setView([30.0454, 31.2395], 12);
 L.control.zoom({position: 'bottomright'}).addTo(map);
-const tiles = document.body.dataset.tiles;
-L.tileLayer(tiles || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' +
-    (tiles ? ' &copy; <a href="https://carto.com/attributions">CARTO</a>' : ''),
-  maxZoom: 19,
-}).addTo(map);
+map.attributionControl.setPrefix(false);
+addStreetBasemap(map, {rasterUrl: document.body.dataset.tiles});
 const drawing = L.layerGroup().addTo(map);
 
 function el(tag, content, className) {
@@ -126,8 +122,8 @@ async function renderMap() {
       quality = 'timeout';
     }
     if (renderId !== state.renderId) return quality;
-    L.polyline(path, {color: '#fff', weight: 7, opacity: .92, interactive: false}).addTo(drawing);
-    L.polyline(path, {color, weight: 4, opacity: .9, interactive: false,
+    L.polyline(path, {color: '#fff', weight: 9, opacity: .95, interactive: false}).addTo(drawing);
+    L.polyline(path, {color, weight: 6, opacity: .96, interactive: false,
                        dashArray: quality === 'timeout' ? '5 6' : null}).addTo(drawing);
     return quality;
   });
