@@ -13,6 +13,7 @@
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js" defer></script>
   <script src="/static/basemap.js" defer></script>
+  <script src="/static/workspace-map.js" defer></script>
   {% endif %}
   <script src="/static/workspace.js" defer></script>
 </head>
@@ -98,7 +99,7 @@
       <div class="right-pane">
         <section class="surface map-panel">
           <div class="panel-head"><h2>Egypt route map</h2><div class="row"><button id="pick-map">Add stop on map</button><button id="fit-map">Fit routes</button></div></div>
-          <div id="egypt-map" aria-label="Egypt route map"></div>
+          <div id="egypt-map" aria-label="Egypt route map"{% if google_maps_key %} data-google-maps-key="{{ google_maps_key }}"{% endif %}></div>
           <div class="map-footer">
             <p id="map-status" class="map-status" role="status"></p>
             <span class="map-credit" id="map-credit">

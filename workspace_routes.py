@@ -97,8 +97,12 @@ def render_workspace_page(page):
         mode = store().mode
     except StoreError:
         pass
+    google_maps_key = None
+    if (page == "workspace" and os.environ.get("VERCEL_ENV") == "preview"
+            and os.environ.get("VERCEL_GIT_COMMIT_REF") == "preview/waitlist-style"):
+        google_maps_key = os.environ.get("GOOGLE_MAPS_API_KEY")
     return render_template(
-        "workspace.html", csrf=csrf(), mode=mode, page=page, types=TYPES,
+        "workspace.html", google_maps_key=google_maps_key, csrf=csrf(), mode=mode, page=page, types=TYPES,
         osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
     )
 

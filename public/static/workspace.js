@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const color = ['#2468d8', '#00836f', '#7446b4', '#a04c13', '#aa3864'];
 const state = {
   csrf: document.body.dataset.csrf, account: null, mode: 'planner',
-  draft: null, assignments: [], activeRoute: 0, map: null, layer: null,
+  draft: null, assignments: [], activeRoute: 0, map: null, mapReady: null,
   mapEpoch: 0, mapPick: false, busy: false, editing: null, dirty: false,
 };
 const geometryCache = new WeakMap();
@@ -406,35 +406,21 @@ $('csv-import').onchange = event => {
   }, 'Validating CSV…', count => count + ' orders added. Save or optimize to store the draft.');
 };
 
-function pin(point, text, detail, hue, depot = false) {
-  const icon = L.divIcon({
-    html: el('span', text), className: 'stop-pin' + (depot ? ' depot' : ''),
-    iconSize: [23, 23], iconAnchor: [11, 11],
-  });
-  const marker = L.marker(point, {icon, title: detail}).addTo(state.layer);
-  if (hue) marker.getElement().style.setProperty('--pin', hue);
-  marker.bindPopup(el('p', detail));
-}
-
 function fitMap() {
   const route = selected();
   const points = route ? [route.depot, ...route.visits.map(visit => visit.point)]
     : state.mode === 'planner' ? [state.draft.depot, ...state.draft.orders.flatMap(order => [order.pickup, order.delivery])] : [];
-  if (points.length) state.map.fitBounds(points, {padding: [28, 28], maxZoom: 13, animate: false});
-  else state.map.setView([27.15, 30.5], 6);
+  state.map?.fit(points);
 }
 
-function initMap() {
-  state.map = L.map('egypt-map', {scrollWheelZoom: false, attributionControl: false}).setView([27.15, 30.5], 6);
-  addStreetBasemap(state.map, {credit: $('map-credit')});
-  state.layer = L.layerGroup().addTo(state.map);
-  state.map.on('click', ({latlng}) => {
+async function initMap() {
+  $('map-status').textContent = 'Loading map…';
+  state.map = await createWorkspaceMap($('egypt-map'), $('map-credit'), point => {
     if (!state.mapPick || state.mode === 'assigned' || state.busy) return;
     state.mapPick = false;
     $('pick-map').setAttribute('aria-pressed', 'false');
     $('map-status').textContent = 'Delivery location selected.';
-    const point = latlng.wrap();
-    openOrder(null, [point.lat, point.lng]);
+    openOrder(null, point);
   });
   $('fit-map').onclick = fitMap;
   $('pick-map').onclick = () => {
@@ -478,25 +464,25 @@ async function fetchGeometry(route, signal) {
 }
 
 async function drawMap() {
-  if (!state.map) initMap();
   state.geometryController?.abort();
   const epoch = ++state.mapEpoch;
+  await (state.mapReady ??= initMap());
+  if (epoch !== state.mapEpoch) return;
   const route = selected();
-  state.layer.clearLayers();
+  state.map.clear();
   $('turns').replaceChildren();
-  state.map.invalidateSize();
   if (!route) {
     if (state.mode === 'planner') {
-      pin(state.draft.depot, 'D', 'Fleet depot', null, true);
-      state.draft.orders.forEach((order, index) => pin(order.delivery, index + 1, order.name, color[0]));
+      state.map.pin(state.draft.depot, 'D', 'Fleet depot', null, true);
+      state.draft.orders.forEach((order, index) => state.map.pin(order.delivery, index + 1, order.name, color[0]));
     }
     fitMap();
     $('map-status').textContent = 'Street paths appear after a route is planned.';
     return;
   }
   const hue = color[state.activeRoute % color.length];
-  pin(route.depot, 'D', 'Fleet depot', null, true);
-  route.visits.forEach((visit, index) => pin(visit.point, index + 1,
+  state.map.pin(route.depot, 'D', 'Fleet depot', null, true);
+  route.visits.forEach((visit, index) => state.map.pin(visit.point, index + 1,
     visit.order + ' · ' + visit.kind + ' ' + clock(visit.time) + (visit.address ? ' · ' + visit.address : ''), hue));
   fitMap();
   $('map-status').textContent = 'Loading street paths…';
@@ -510,9 +496,7 @@ async function drawMap() {
     }
     if (epoch !== state.mapEpoch) return;
     for (const segment of result.segments) {
-      const dashArray = segment.estimated ? '6 6' : null;
-      L.polyline(segment.points, {color: '#fff', weight: 9, dashArray, interactive: false}).addTo(state.layer);
-      L.polyline(segment.points, {color: hue, weight: 6, dashArray, interactive: false}).addTo(state.layer);
+      state.map.path(segment.points, hue, segment.estimated);
     }
     $('turns').replaceChildren(...result.turns.map(turn => el('li', turn)));
     $('map-status').textContent = [

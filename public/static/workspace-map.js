@@ -1,0 +1,169 @@
+'use strict';
+
+const egyptCenter = [27.15, 30.5];
+const egyptZoom = 6;
+
+function leafletWorkspaceMap(container, credit, onPick) {
+  const map = L.map(container, {scrollWheelZoom: false, attributionControl: false})
+    .setView(egyptCenter, egyptZoom);
+  addStreetBasemap(map, {credit});
+  const layer = L.layerGroup().addTo(map);
+  map.on('click', ({latlng}) => {
+    const point = latlng.wrap();
+    onPick([point.lat, point.lng]);
+  });
+
+  return {
+    clear: () => layer.clearLayers(),
+    fit(points) {
+      map.invalidateSize();
+      if (points.length) map.fitBounds(points, {padding: [28, 28], maxZoom: 13, animate: false});
+      else map.setView(egyptCenter, egyptZoom);
+    },
+    pin(point, text, detail, hue, depot) {
+      const label = document.createElement('span');
+      label.textContent = text;
+      const icon = L.divIcon({
+        html: label, className: 'stop-pin' + (depot ? ' depot' : ''),
+        iconSize: [23, 23], iconAnchor: [11, 11],
+      });
+      const marker = L.marker(point, {icon, title: detail}).addTo(layer);
+      if (hue) marker.getElement().style.setProperty('--pin', hue);
+      const popup = document.createElement('p');
+      popup.textContent = detail;
+      marker.bindPopup(popup);
+    },
+    path(points, hue, estimated) {
+      const options = {dashArray: estimated ? '6 6' : null, interactive: false};
+      L.polyline(points, {...options, color: '#fff', weight: 9}).addTo(layer);
+      L.polyline(points, {...options, color: hue, weight: 6}).addTo(layer);
+    },
+  };
+}
+
+function googleWorkspaceMap(container, key, onPick) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(fail, 8000);
+    const script = document.createElement('script');
+    let map;
+    let initialTiles;
+
+    function cleanup() {
+      clearTimeout(timeout);
+      initialTiles?.remove();
+      delete window.routeplanGoogleReady;
+      delete window.gm_authFailure;
+    }
+
+    function fail() {
+      cleanup();
+      if (map) google.maps.event.clearInstanceListeners(map);
+      script.remove();
+      container.replaceChildren();
+      reject(new Error('Google Maps could not load.'));
+    }
+
+    window.gm_authFailure = fail;
+    window.routeplanGoogleReady = () => {
+      const maps = google.maps;
+      const position = ([lat, lng]) => ({lat, lng});
+      map = new maps.Map(container, {
+        center: position(egyptCenter), zoom: egyptZoom, maxZoom: 19, colorScheme: 'LIGHT',
+        mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+        zoomControl: true, gestureHandling: 'cooperative', clickableIcons: false,
+        backgroundColor: '#e8eaed',
+        styles: [
+          {featureType: 'water', elementType: 'geometry', stylers: [{color: '#aadaff'}]},
+          {featureType: 'poi.park', elementType: 'geometry', stylers: [{color: '#cce8b5'}]},
+          {featureType: 'road.local', elementType: 'geometry.fill', stylers: [{color: '#ffffff'}]},
+          {featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{color: '#f9dc91'}]},
+        ],
+      });
+      const layers = [];
+      const popup = new maps.InfoWindow();
+      let pendingFit;
+      map.addListener('click', ({latLng}) => {
+        if (latLng) onPick([latLng.lat(), latLng.lng()]);
+      });
+      initialTiles = maps.event.addListenerOnce(map, 'tilesloaded', () => {
+        cleanup();
+        resolve({
+          clear() {
+            popup.close();
+            layers.splice(0).forEach(layer => layer.setMap(null));
+          },
+          fit(points) {
+            pendingFit?.remove();
+            if (!points.length) {
+              map.setCenter(position(egyptCenter));
+              map.setZoom(egyptZoom);
+              return;
+            }
+            const bounds = new maps.LatLngBounds();
+            points.forEach(point => bounds.extend(position(point)));
+            pendingFit = maps.event.addListenerOnce(map, 'idle', () => {
+              if (map.getZoom() > 13) map.setZoom(13);
+            });
+            map.fitBounds(bounds, 28);
+          },
+          pin(point, text, detail, hue, depot) {
+            const marker = new maps.Marker({
+              map, position: position(point), title: detail,
+              label: {text: String(text), color: '#fff', fontSize: '11px', fontWeight: '700'},
+              icon: {
+                path: maps.SymbolPath.CIRCLE, scale: depot ? 12 : 10,
+                fillColor: depot ? '#c53e43' : hue, fillOpacity: 1,
+                strokeColor: '#fff', strokeWeight: 2,
+              },
+              zIndex: depot ? 2 : 1,
+            });
+            marker.addListener('click', () => {
+              const content = document.createElement('p');
+              content.textContent = detail;
+              popup.setContent(content);
+              popup.open({map, anchor: marker});
+            });
+            layers.push(marker);
+          },
+          path(points, hue, estimated) {
+            const path = points.map(position);
+            const casing = {map, path, clickable: false, strokeColor: '#fff', strokeWeight: 9};
+            const line = {...casing, strokeColor: hue, strokeWeight: 6};
+            if (estimated) {
+              line.strokeOpacity = 0;
+              line.icons = [{
+                icon: {path: 'M 0,-1 0,1', strokeColor: hue, strokeWeight: 5, scale: 2},
+                offset: '0', repeat: '13px',
+              }];
+            } else {
+              layers.push(new maps.Polyline(casing));
+            }
+            layers.push(new maps.Polyline(line));
+          },
+        });
+      });
+    };
+    const url = new URL('https://maps.googleapis.com/maps/api/js');
+    url.search = new URLSearchParams({key, loading: 'async', callback: 'routeplanGoogleReady', v: 'weekly'});
+    script.src = url;
+    script.async = true;
+    script.onerror = fail;
+    document.head.append(script);
+  });
+}
+
+async function createWorkspaceMap(container, credit, onPick) {
+  const key = container.dataset.googleMapsKey;
+  if (key) {
+    try {
+      const map = await googleWorkspaceMap(container, key, onPick);
+      credit.hidden = true;
+      container.dataset.mapProvider = 'google';
+      return map;
+    } catch (error) {
+      console.warn(error.message);
+    }
+  }
+  container.dataset.mapProvider = 'leaflet';
+  return leafletWorkspaceMap(container, credit, onPick);
+}
