@@ -97,7 +97,8 @@ def workspace_page():
 def comparison_page():
     if not session.get("workspace_token"):
         return redirect(url_for("workspace.sign_in"))
-    return render_template("comparison.html", csrf=csrf(), google_maps_key=preview_map_key(),
+    return render_template("comparison.html", page="comparison", types=TYPES,
+                           csrf=csrf(), google_maps_key=preview_map_key(),
                            osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"))
 
 
@@ -191,7 +192,9 @@ def compare():
         raise StoreError("Plan comparison is available in company workspaces.", 403)
     data = body()
     source = data.get("source")
-    if source == "workspace":
+    if source == "draft":
+        draft = data
+    elif source == "workspace":
         draft = store().load(g.account, g.workspace_token)["workspace"]
         if not draft:
             raise ValueError("Save a workspace with vehicles and orders first.")

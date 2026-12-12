@@ -15,12 +15,13 @@
   <script src="/static/basemap.js" defer></script>
   <script src="/static/workspace-map.js" defer></script>
   {% endif %}
+  <script src="/static/workspace-editors.js" defer></script>
   <script src="/static/workspace.js" defer></script>
 </head>
 <body data-page="{{ page }}" data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">
-<header class="masthead"><a class="brand" href="/"><span>R</span>Routeplan</a>
-  <span class="subbrand">Fleet dispatch</span>
-  <div class="header-right"><a id="compare-nav" href="{{ url_for('workspace.comparison_page') }}" hidden>Compare plans</a><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
+<header class="masthead">
+  {% include "workspace-nav.html" %}
+  <div class="header-right"><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
 </header>
 <main>
   {% if page != 'workspace' %}
@@ -120,46 +121,5 @@
     </div>
   </section>
 </main>
-<dialog id="vehicle-dialog"><form id="vehicle-form">
-  <div class="panel-head"><h2>Vehicle</h2><button type="button" data-close>Close</button></div>
-  <div id="fleet-import" class="row file-actions" hidden>
-    <button type="button" id="fleet-import-button">Import Fleet CSV</button>
-    <input id="fleet-import-file" type="file" accept=".csv,text/csv" hidden>
-    <a href="/static/sample-fleet.csv" download>Sample fleet CSV</a>
-  </div>
-  <p id="fleet-import-status" class="status" role="status" hidden></p>
-  <label>Vehicle name<input name="name" required maxlength="180"></label>
-  <label>Type<select name="type">{% for value, spec in types.items() %}<option value="{{ value }}" data-capacity="{{ spec[1] }}" data-weight="{{ spec[2] }}" data-consumption="{{ spec[3] }}">{{ spec[0] }}</option>{% endfor %}</select></label>
-  <div class="field-grid">
-    <label>Parcel capacity<input name="capacity" type="number" min="1" step="1" required></label>
-    <label>Payload limit (kg)<input name="max_weight_kg" type="number" min=".001" step="any" required></label>
-    <label>Consumption (L/100 km)<input name="consumption" type="number" min=".1" max="200" step="any" required></label>
-  </div>
-  <div id="driver-fields" class="field-grid"><label>Driver name<input name="driver_name" maxlength="180"></label><label>Driver email<input name="driver_email" type="email"></label></div>
-  <button class="primary">Save vehicle</button>
-</form></dialog>
-<dialog id="order-dialog"><form id="order-form">
-  <div class="panel-head"><h2>Delivery order</h2><button type="button" data-close>Close</button></div>
-  <label>Order label<input name="name" required maxlength="180"></label>
-  <div class="field-grid"><label>Parcels<input name="parcels" type="number" min="1" value="1" required></label>
-  <label>Weight (kg)<input name="weight_kg" type="number" min=".001" value="1" step="any" required></label>
-  <label>Priority<select name="priority"><option value="normal">Normal</option><option value="urgent">Urgent (VIP)</option></select></label></div>
-  {% for kind in ('pickup', 'delivery') %}
-  <fieldset><legend>{{ kind|capitalize }}</legend>
-    <label>Address <span class="muted">(optional)</span><input name="{{ kind }}_address" maxlength="180"></label>
-    <button class="search-address" type="button" data-kind="{{ kind }}">Find address in Egypt</button>
-    <div class="search-results" id="{{ kind }}-matches" hidden></div>
-    <div class="field-grid">
-      <label>Latitude<input name="{{ kind }}_lat" type="number" min="-85" max="85" step="any" required></label>
-      <label>Longitude<input name="{{ kind }}_lng" type="number" min="-180" max="180" step="any" required></label>
-      <label>Start date<input name="{{ kind }}_start_date" type="date" min="0001-01-01" max="9999-12-31" required></label>
-      <label>End date<input name="{{ kind }}_end_date" type="date" min="0001-01-01" max="9999-12-31" required></label>
-      <label>Window starts<input name="{{ kind }}_start" type="time" required></label>
-      <label>Window ends<input name="{{ kind }}_end" type="time" required></label>
-    </div>
-  </fieldset>
-  {% endfor %}
-  <p id="order-error" class="status" role="alert" hidden></p>
-  <button class="primary">Save order</button>
-</form></dialog>
+{% include "workspace-editors.html" %}
 </body></html>

@@ -49,45 +49,232 @@ function status(text, error = false) {
   node.dataset.error = String(error);
 }
 
-const dataset = byId('dataset');
-const files = [byId('comparison-orders'), byId('comparison-fleet')];
-dataset.onchange = () => {
-  const upload = dataset.value === 'csv';
-  byId('upload-fields').hidden = !upload;
-  files.forEach(field => { field.required = upload; });
+const draft = {fleet: [], orders: []};
+const vehicleForm = byId('vehicle-form');
+const orderForm = byId('order-form');
+const address = byId('comparison-address');
+let editing = null;
+let editorVersion = 0;
+let busy = false;
+let resultDepotAddress = '';
+
+const fleetType = type => vehicleForm.elements.type.querySelector('[value="' + type + '"]')?.textContent || type;
+const depot = () => ['comparison-lat', 'comparison-lng'].map(id => byId(id).valueAsNumber);
+
+function showDraft() {
+  for (const [key, empty] of [['fleet', 'Add a vehicle manually or import a fleet CSV.'],
+    ['orders', 'Add an order manually or import an orders CSV.']]) {
+    const list = byId('comparison-' + key + '-list');
+    list.replaceChildren(...draft[key].map((item, index) => {
+      const row = element('div', undefined, 'item');
+      const info = element('div');
+      info.append(element('strong', item.name), element('small', key === 'fleet'
+        ? fleetType(item.type) + ' · ' + item.capacity + ' parcels'
+        : (item.priority === 'urgent' ? 'Urgent' : 'Normal') + ' · ' + item.parcels + ' parcels'));
+      const actions = element('div', undefined, 'row');
+      const edit = element('button', 'Edit');
+      const remove = element('button', 'Remove');
+      edit.type = remove.type = 'button';
+      edit.onclick = () => openEditor(key, index);
+      remove.onclick = () => {
+        if (busy) return;
+        draft[key].splice(index, 1);
+        draftChanged();
+      };
+      actions.append(edit, remove);
+      row.append(info, actions);
+      return row;
+    }));
+    if (!draft[key].length) list.append(element('p', empty, 'muted'));
+  }
+}
+
+function draftChanged(text) {
+  showDraft();
+  status(text || (result ? 'Inputs changed. Run the comparison to refresh the results.' : ''));
+}
+
+function openEditor(key, index = null) {
+  if (busy) return;
+  editing = index;
+  editorVersion++;
+  const existing = draft[key][index];
+  if (key === 'fleet') {
+    vehicleForm.reset();
+    setVehicleDefaults(vehicleForm);
+    byId('fleet-import').hidden = index !== null;
+    byId('fleet-import-status').hidden = true;
+    for (const [field, value] of Object.entries(existing || {})) vehicleForm.elements[field].value = value;
+    byId('vehicle-dialog').showModal();
+    return;
+  }
+  orderForm.reset();
+  byId('order-error').hidden = true;
+  const today = cairoDay();
+  const currentDepot = depot();
+  for (const kind of ['pickup', 'delivery']) {
+    const point = existing?.[kind] || (kind === 'pickup' && currentDepot.every(Number.isFinite) ? currentDepot : ['', '']);
+    orderForm.elements[kind + '_lat'].value = point[0];
+    orderForm.elements[kind + '_lng'].value = point[1];
+    orderForm.elements[kind + '_address'].value = existing?.[kind + '_address'] ?? (kind === 'pickup' ? address.value : '');
+    for (const edge of ['start', 'end']) {
+      const field = kind + '_' + edge;
+      const value = existing?.[field];
+      const defaults = kind === 'pickup' ? ['08:00', '12:00'] : ['09:00', '18:00'];
+      orderForm.elements[field].value = typeof value === 'number'
+        ? [Math.floor(value / 60), value % 60].map(n => String(n).padStart(2, '0')).join(':')
+        : value || defaults[edge === 'start' ? 0 : 1];
+      orderForm.elements[field + '_date'].value = existing?.[field + '_date'] || today;
+    }
+    byId(kind + '-matches').hidden = true;
+  }
+  for (const field of ['name', 'priority', 'parcels', 'weight_kg']) {
+    if (existing) orderForm.elements[field].value = existing[field];
+  }
+  byId('order-dialog').showModal();
+}
+
+function saveEditor(key, data, dialog) {
+  if (editing === null) draft[key].push(data);
+  else draft[key][editing] = data;
+  dialog.close();
+  draftChanged();
+}
+
+byId('comparison-add-vehicle').onclick = () => openEditor('fleet');
+byId('comparison-add-order').onclick = () => openEditor('orders');
+document.querySelectorAll('[data-close]').forEach(button => {
+  button.onclick = () => button.closest('dialog').close();
+});
+vehicleForm.elements.type.onchange = () => setVehicleDefaults(vehicleForm);
+vehicleForm.elements.driver_name.required = vehicleForm.elements.driver_email.required = true;
+vehicleForm.onsubmit = event => {
+  event.preventDefault();
+  if (!busy) saveEditor('fleet', Object.fromEntries(new FormData(vehicleForm)), byId('vehicle-dialog'));
 };
+orderForm.onsubmit = event => {
+  event.preventDefault();
+  if (busy) return;
+  try {
+    saveEditor('orders', readOrderEditor(orderForm), byId('order-dialog'));
+  } catch (error) {
+    byId('order-error').textContent = error.message;
+    byId('order-error').hidden = false;
+  }
+};
+
+function updateDepotLabel() {
+  const label = address.value.trim();
+  byId('comparison-depot-label').textContent = label ? '· ' + label : '';
+}
+
+bindEgyptAddressSearch(byId('comparison-search-depot'), address, byId('comparison-depot-matches'), match => {
+  address.value = match.display_name.slice(0, address.maxLength);
+  byId('comparison-lat').value = match.lat;
+  byId('comparison-lng').value = match.lon;
+  updateDepotLabel();
+  if (result) status('Depot changed. Run the comparison to refresh the results.');
+});
+address.addEventListener('input', updateDepotLabel);
+address.addEventListener('keydown', event => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    byId('comparison-search-depot').click();
+  }
+});
+for (const kind of ['pickup', 'delivery']) {
+  const input = orderForm.elements[kind + '_address'];
+  const button = orderForm.querySelector('[data-kind="' + kind + '"]');
+  bindEgyptAddressSearch(button, input, byId(kind + '-matches'), match => {
+    input.value = match.display_name.slice(0, input.maxLength);
+    orderForm.elements[kind + '_lat'].value = match.lat;
+    orderForm.elements[kind + '_lng'].value = match.lon;
+  }, version => byId('order-dialog').open && version === editorVersion, () => editorVersion);
+}
+
+async function comparisonRequest(url, payload) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.body.dataset.csrf},
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(45000),
+  });
+  if (response.status === 401) {
+    location.assign('/sign-in');
+    throw new Error('Sign in to continue.');
+  }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
+  return data;
+}
+
+function setBusy(value) {
+  busy = value;
+  for (const id of ['run-compare', 'comparison-add-vehicle', 'comparison-add-order',
+    'comparison-upload-fleet', 'comparison-upload-orders', 'fleet-import-button']) {
+    byId(id).disabled = value;
+  }
+}
+
+function bindImport(buttonId, fileId, key, insideDialog = false) {
+  const file = byId(fileId);
+  byId(buttonId).onclick = () => { if (!busy) file.click(); };
+  file.onchange = async () => {
+    const [selected] = file.files;
+    file.value = '';
+    if (!selected || busy) return;
+    const dialog = byId('vehicle-dialog');
+    const dialogStatus = byId('fleet-import-status');
+    const report = (text, error = false) => {
+      if (insideDialog && dialog.open) {
+        dialogStatus.textContent = text;
+        dialogStatus.dataset.error = String(error);
+        dialogStatus.hidden = false;
+      } else {
+        status(text, error);
+      }
+    };
+    setBusy(true);
+    report('Validating CSV…');
+    try {
+      const endpoint = key === 'fleet' ? '/api/workspace/fleet/import' : '/api/workspace/import';
+      const response = await comparisonRequest(endpoint, {csv: await selected.text()});
+      draft[key].push(...response[key]);
+      if (insideDialog) dialog.close();
+      const label = key === 'fleet' ? 'vehicle' : 'order';
+      const count = response[key].length;
+      draftChanged(count + ' ' + label + (count === 1 ? '' : 's') + ' imported.');
+    } catch (error) {
+      report(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+}
+
+bindImport('comparison-upload-fleet', 'comparison-fleet', 'fleet');
+bindImport('comparison-upload-orders', 'comparison-orders', 'orders');
+bindImport('fleet-import-button', 'fleet-import-file', 'fleet', true);
+showDraft();
 
 byId('compare-form').onsubmit = async event => {
   event.preventDefault();
-  const button = byId('run-compare');
-  if (button.disabled) return;
-  button.disabled = dataset.disabled = true;
-  const source = dataset.value;
+  if (busy) return;
+  if (!draft.fleet.length || !draft.orders.length) {
+    status('Add at least one vehicle and one order.', true);
+    return;
+  }
+  setBusy(true);
   status('Comparing three plans…');
+  const depotAddress = address.value.trim();
   try {
-    const payload = {source};
-    if (source === 'csv') {
-      const [orders, fleet] = await Promise.all(files.map(field => field.files[0].text()));
-      const [lat, lng, fuel] = ['comparison-lat', 'comparison-lng', 'comparison-fuel']
-        .map(id => byId(id).valueAsNumber);
-      if (![lat, lng, fuel].every(Number.isFinite)) throw new Error('Enter valid depot coordinates and fuel price.');
-      Object.assign(payload, {orders, fleet, depot: [lat, lng], fuel_price: fuel});
-    }
-    const response = await fetch('/api/workspace/compare', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.body.dataset.csrf},
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(45000),
+    const data = await comparisonRequest('/api/workspace/compare', {
+      source: 'draft', ...draft, depot: depot(), depot_address: depotAddress,
+      fuel_price: byId('comparison-fuel').valueAsNumber,
     });
-    if (response.status === 401) {
-      location.assign('/sign-in');
-      return;
-    }
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'The comparison could not run.');
     result = data;
+    resultDepotAddress = depotAddress;
     byId('comparison-results').hidden = false;
-    const setName = dataset.selectedOptions[0].textContent.trim();
-    status(setName + ' · ' + data.order_count + ' orders · ' + data.vehicle_count + ' vehicles compared.');
+    status(data.order_count + ' orders · ' + data.vehicle_count + ' vehicles compared.');
     byId('comparison-source').textContent = data.routing_source === 'osrm'
       ? 'Shared OSRM road matrix' : data.routing_source === 'estimate'
         ? 'Shared estimated travel matrix' : 'OSRM unavailable · shared estimated travel matrix';
@@ -95,7 +282,7 @@ byId('compare-form').onsubmit = async event => {
   } catch (error) {
     status(error.name === 'TimeoutError' ? 'The comparison timed out. Try a smaller dataset.' : error.message, true);
   } finally {
-    button.disabled = dataset.disabled = false;
+    setBusy(false);
   }
 };
 
@@ -220,7 +407,7 @@ async function drawMap() {
     const visible = selected ? [selected] : routes;
     const depot = visible[0].depot;
     const points = [depot, ...visible.flatMap(route => route.visits.map(visit => visit.point))];
-    map.pin(depot, 'D', 'Fleet depot', null, true);
+    map.pin(depot, 'D', resultDepotAddress || 'Fleet depot', null, true);
     map.fit(points);
     const outline = route => [route.depot, ...route.visits.map(visit => visit.point), route.depot];
     if (!selected) {

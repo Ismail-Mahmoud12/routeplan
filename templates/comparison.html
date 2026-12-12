@@ -14,13 +14,12 @@
   <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js" defer></script>
   <script src="/static/basemap.js" defer></script>
   <script src="/static/workspace-map.js" defer></script>
+  <script src="/static/workspace-editors.js" defer></script>
   <script src="/static/comparison.js" defer></script>
 </head>
 <body data-csrf="{{ csrf }}" data-osrm="{{ osrm }}">
 <header class="masthead">
-  <a class="brand" href="/"><span>R</span>Routeplan</a>
-  <span class="subbrand">Fleet dispatch</span>
-  <nav class="header-right" aria-label="Workspace"><a href="{{ url_for('workspace.workspace_page') }}">Workspace</a><a href="{{ url_for('workspace.comparison_page') }}" aria-current="page">Compare plans</a></nav>
+  {% include "workspace-nav.html" %}
 </header>
 <main class="comparison app">
   <section class="comparison-heading">
@@ -28,34 +27,38 @@
     <p class="muted">Compare coverage, distance, fleet time, and fuel estimates on the same orders and vehicles.</p>
   </section>
   <form id="compare-form" class="surface comparison-inputs">
-    <div class="comparison-form-row">
-      <label>Dataset
-        <select id="dataset">
-          <option value="sample">Egypt sample · 300 orders · 20 vehicles</option>
-          <option value="workspace">Saved company workspace</option>
-          <option value="csv">Upload orders and fleet CSVs</option>
-        </select>
-      </label>
-      <button class="primary" id="run-compare">Run comparison</button>
-    </div>
-    <div class="comparison-downloads">
-      <a href="/static/comparison-orders.csv" download>Sample orders CSV</a>
-      <a href="/static/comparison-fleet.csv" download>Sample fleet CSV</a>
-    </div>
-    <div id="upload-fields" hidden>
-      <div class="comparison-form-row">
-        <label>Orders CSV<input id="comparison-orders" type="file" accept=".csv,text/csv"></label>
-        <label>Fleet CSV<input id="comparison-fleet" type="file" accept=".csv,text/csv"></label>
-      </div>
-      <details>
-        <summary>Depot and fuel settings</summary>
-        <div class="comparison-form-row">
-          <label>Depot latitude<input id="comparison-lat" type="number" min="-85" max="85" step="any" value="30.0454"></label>
-          <label>Depot longitude<input id="comparison-lng" type="number" min="-180" max="180" step="any" value="31.2395"></label>
-          <label>Fuel price (EGP/L)<input id="comparison-fuel" type="number" min="0" max="1000" step="any" value="15"></label>
+    <div class="comparison-draft">
+      <section aria-labelledby="comparison-fleet-heading">
+        <div class="row spread"><h2 id="comparison-fleet-heading">Vehicles</h2><button type="button" id="comparison-add-vehicle">Add vehicle</button></div>
+        <div class="row file-actions">
+          <button type="button" id="comparison-upload-fleet">Import Fleet CSV</button>
+          <input id="comparison-fleet" type="file" accept=".csv,text/csv" hidden>
+          <a href="/static/comparison-fleet.csv" download>Sample fleet CSV</a>
         </div>
-      </details>
+        <div id="comparison-fleet-list" class="item-list"></div>
+      </section>
+      <section aria-labelledby="comparison-orders-heading">
+        <div class="row spread"><h2 id="comparison-orders-heading">Orders</h2><button type="button" id="comparison-add-order">Add order</button></div>
+        <div class="row file-actions">
+          <button type="button" id="comparison-upload-orders">Import Orders CSV</button>
+          <input id="comparison-orders" type="file" accept=".csv,text/csv" hidden>
+          <a href="/static/comparison-orders.csv" download>Sample orders CSV</a>
+        </div>
+        <div id="comparison-orders-list" class="item-list"></div>
+      </section>
     </div>
+    <details class="depot-settings section-divider">
+      <summary>Depot and fuel settings <span id="comparison-depot-label" class="muted">· Central Cairo</span></summary>
+      <label>Address<input id="comparison-address" maxlength="180" value="Central Cairo"></label>
+      <button type="button" class="search-address" id="comparison-search-depot">Find address in Egypt</button>
+      <div class="search-results" id="comparison-depot-matches" aria-live="polite" hidden></div>
+      <div class="comparison-form-row">
+        <label>Depot latitude<input id="comparison-lat" type="number" min="-85" max="85" step="any" value="30.0454" required></label>
+        <label>Depot longitude<input id="comparison-lng" type="number" min="-180" max="180" step="any" value="31.2395" required></label>
+        <label>Fuel price (EGP/L)<input id="comparison-fuel" type="number" min="0" max="1000" step="any" value="15" required></label>
+      </div>
+    </details>
+    <div class="row comparison-run"><button class="primary" id="run-compare">Run comparison</button></div>
     <p id="comparison-status" class="muted" role="status" hidden></p>
   </form>
   <div id="comparison-results" hidden>
@@ -99,5 +102,7 @@
     </section>
   </div>
 </main>
+{% set fleet_sample_url = "/static/comparison-fleet.csv" %}
+{% include "workspace-editors.html" %}
 </body>
 </html>

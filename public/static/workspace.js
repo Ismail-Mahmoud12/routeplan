@@ -20,7 +20,6 @@ function el(tag, text, cls) {
 const clock = minutes => typeof minutes === 'string' ? minutes : [
   Math.floor(minutes / 60), minutes % 60,
 ].map(value => String(value).padStart(2, '0')).join(':');
-const cairoDay = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Africa/Cairo'}).format(new Date());
 const scheduleTime = (value, route) => {
   if (!route.start_date) return clock(value);
   const day = new Date(route.start_date + 'T00:00:00Z');
@@ -309,18 +308,12 @@ for (const button of document.querySelectorAll('[data-close]')) {
 }
 
 const vehicleForm = $('vehicle-form');
-function defaults() {
-  const option = vehicleForm.elements.type.selectedOptions[0];
-  for (const [field, key] of [['capacity','capacity'],['max_weight_kg','weight'],['consumption','consumption']]) {
-    vehicleForm.elements[field].value = option.dataset[key];
-  }
-}
-vehicleForm.elements.type.onchange = defaults;
+vehicleForm.elements.type.onchange = () => setVehicleDefaults(vehicleForm);
 function openVehicle(index) {
   if (state.busy) return;
   state.editing = index;
   vehicleForm.reset();
-  defaults();
+  setVehicleDefaults(vehicleForm);
   $('driver-fields').hidden = isCourier();
   $('fleet-import').hidden = isCourier() || index !== null;
   message('fleet-import-status');
@@ -388,20 +381,12 @@ function openOrder(index, delivery) {
 $('add-order').onclick = () => openOrder(null);
 orderForm.onsubmit = event => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(orderForm));
-  const timeAt = field => data[field + '_date'] + 'T' + data[field];
-  const error = ['pickup', 'delivery'].find(kind => timeAt(kind + '_end') < timeAt(kind + '_start'));
-  if (error || timeAt('delivery_end') < timeAt('pickup_start')) {
-    $('order-error').textContent = error
-      ? 'The ' + error + ' window ends before it starts.'
-      : 'The delivery window closes before pickup can start.';
-    $('order-error').hidden = false;
+  let data;
+  try {
+    data = readOrderEditor(orderForm);
+  } catch (error) {
+    message('order-error', error.message, true);
     return;
-  }
-  for (const kind of ['pickup','delivery']) {
-    data[kind] = [Number(data[kind + '_lat']), Number(data[kind + '_lng'])];
-    delete data[kind + '_lat'];
-    delete data[kind + '_lng'];
   }
   if (state.editing === null) state.draft.orders.push(data);
   else state.draft.orders[state.editing] = data;
@@ -410,53 +395,24 @@ orderForm.onsubmit = event => {
 };
 
 for (const button of document.querySelectorAll('.search-address')) {
-  button.onclick = async () => {
-    const kind = button.dataset.kind;
-    const depot = kind === 'depot';
-    const version = orderEditorVersion;
-    const address = depot ? $('depot-address') : orderForm.elements[kind + '_address'];
-    const raw = address.value.trim();
-    const list = $(kind + '-matches');
-    list.hidden = false;
-    list.replaceChildren(el('p', raw ? 'Searching Egypt…' : 'Enter a street or area first.'));
-    if (!raw) return;
-    button.disabled = true;
-    try {
-      const response = await fetch('https://nominatim.openstreetmap.org/search?' +
-        new URLSearchParams({q: raw, countrycodes: 'eg', format: 'jsonv2', limit: '4'}),
-        {signal: AbortSignal.timeout(6000)});
-      if (!response.ok) throw new Error('Address search is unavailable. Enter coordinates or use the map.');
-      const matches = await response.json();
-      if (!depot && version !== orderEditorVersion) return;
-      list.replaceChildren(...matches.map(match => {
-        const option = el('button', match.display_name);
-        option.type = 'button';
-        option.onclick = () => {
-          const lat = depot ? $('depot-lat') : orderForm.elements[kind + '_lat'];
-          const lng = depot ? $('depot-lng') : orderForm.elements[kind + '_lng'];
-          lat.value = match.lat;
-          lng.value = match.lon;
-          if (depot) {
-            address.value = match.display_name.slice(0, address.maxLength);
-            try {
-              readSettings();
-              changed();
-            } catch (error) {
-              message('workspace-status', error.message, true);
-            }
-          }
-          list.hidden = true;
-        };
-        return option;
-      }));
-      if (!matches.length) list.append(el('p', 'No matches in Egypt. Enter coordinates or use the map.'));
-    } catch (error) {
-      if (!depot && version !== orderEditorVersion) return;
-      list.replaceChildren(el('p', error.name === 'TimeoutError' ? 'Address search timed out.' : error.message));
-    } finally {
-      button.disabled = false;
+  const kind = button.dataset.kind;
+  const depot = kind === 'depot';
+  const address = depot ? $('depot-address') : orderForm.elements[kind + '_address'];
+  bindEgyptAddressSearch(button, address, $(kind + '-matches'), match => {
+    const lat = depot ? $('depot-lat') : orderForm.elements[kind + '_lat'];
+    const lng = depot ? $('depot-lng') : orderForm.elements[kind + '_lng'];
+    lat.value = match.lat;
+    lng.value = match.lon;
+    if (depot) {
+      address.value = match.display_name.slice(0, address.maxLength);
+      try {
+        readSettings();
+        changed();
+      } catch (error) {
+        message('workspace-status', error.message, true);
+      }
     }
-  };
+  }, version => depot || ($('order-dialog').open && version === orderEditorVersion), () => orderEditorVersion);
 }
 
 document.querySelector('label[for="csv-import"]').addEventListener('keydown', event => {
