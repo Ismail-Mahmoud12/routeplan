@@ -267,7 +267,12 @@ function readSettings() {
   state.draft.depot_address = $('depot-address').value.trim();
 }
 
-for (const id of ['fuel-price', 'depot-lat', 'depot-lng', 'depot-address']) $(id).addEventListener('change', () => {
+$('depot-address').addEventListener('input', event => {
+  state.draft.depot_address = event.target.value.trim();
+  state.dirty = true;
+});
+
+for (const id of ['fuel-price', 'depot-lat', 'depot-lng']) $(id).addEventListener('change', () => {
   try {
     readSettings();
     changed();
