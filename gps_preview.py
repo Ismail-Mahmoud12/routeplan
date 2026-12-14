@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from flask import Blueprint, abort, g, render_template, request
 from workspace_routes import api, body, store
 from workspace_store import StoreError
-from itsdangerous import BadSignature, URLSafeTimedSerializer
+from itsdangerous import BadSignature, URLSafeTimedSerializer, URLSafeSerializer
 
 app = Blueprint("gps", __name__)
 
@@ -136,11 +136,32 @@ def tracking():
     if len(matches) != 1:
         raise StoreError("Dispatch changed. Refresh your routes.", 409)
     scope = 'assignment:' + os.environ['VERCEL_URL'] + ':' + str(matches[0]['id'])
-    if courier:
+    topic, key = channel(scope)
+    if data.get('action') == 'confirm':
+        if not courier:
+            raise StoreError('Only the assigned courier can confirm a stop.', 403)
+        visits = matches[0]['payload']['visits']
+        receipts = URLSafeSerializer(os.environ['ROUTEPLAN_SECRET_KEY'], salt='progress:'+scope)
+        previous = data.get('receipt')
+        try:
+            index = receipts.loads(previous) if isinstance(previous, str) else 0
+        except BadSignature:
+            raise StoreError('Invalid progress. Refresh your route.', 409)
+        if data.get('index') != index or index >= len(visits):
+            raise StoreError('Confirm the next scheduled stop first.', 409)
+        progress = dict(done=index+1, receipt=receipts.dumps(index+1), at=int(time.time()))
+        iv = token_bytes(12)
+        packet = iv + AESGCM(key).encrypt(iv, json.dumps(progress).encode(), None)
+        try:
+            broadcast(topic, {'box':encode(packet)})
+        except OSError:
+            raise StoreError('Could not send confirmation. Please retry.', 503)
+        return dict(progress=progress, packet=encode(packet))
+    result = dict(topic=topic, key=encode(key),
+                  endpoint=os.environ['SUPABASE_URL'].rstrip('/').replace('https:', 'wss:'),
+                  publishable=os.environ['SUPABASE_PUBLISHABLE_KEY'])
+    if courier and data.get('action') == 'pair':
         token = signer().dumps({'route':scope, 'nonce':token_urlsafe(16)})
         url = 'https://' + os.environ['VERCEL_URL'] + '/gps/' + token
         return dict(url=url, qr=segno.make(url).svg_data_uri(scale=5))
-    topic, key = channel(scope)
-    return dict(topic=topic, key=encode(key),
-                endpoint=os.environ['SUPABASE_URL'].rstrip('/').replace('https:', 'wss:'),
-                publishable=os.environ['SUPABASE_PUBLISHABLE_KEY'])
+    return result

@@ -226,3 +226,14 @@ dialog .panel-head { padding: 0; }
   #tracking .row, #tracking button { width: 100%; }
   #tracking button { min-height: 46px; }
 }
+.trip-card { flex: 1 0 100%; min-width: 0; border-top: 1px solid #36402f; padding: 12px 0 4px; }
+.trip-card progress { display: block; width: 100%; height: 6px; accent-color: var(--accent); margin: 8px 0 12px; }
+.trip-card p, .trip-card small { color: var(--muted); margin: 5px 0 10px; }
+.trip-summary, .gps-live, .current-stop td { color: var(--accent); }
+.trip-summary { font-size: 12px; font-weight: 650; }
+.current-stop { background: #1c2219; }
+.trip-card a, #stops a { text-decoration: none; }
+#stops a { padding: 4px 8px; }
+@media(max-width: 780px) {
+  .trip-card .row > * { flex: 1 1 130px; min-height: 44px; }
+}

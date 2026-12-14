@@ -52,15 +52,15 @@ class Trial(unittest.TestCase):
         from workspace_store import Account
         db = make_store.return_value
         db.mode = 'supabase'
-        db.call.return_value = [{'id':57,'payload':{'vehicle':'Van'}}]
+        db.call.return_value = [{'id':57,'payload':{'vehicle':'Van','visits':[{},{}]}}]
         self.client.application.secret_key = 'local'
         with self.client.session_transaction() as session:
             session.update(csrf='trial',workspace_token='test')
-        def access(role):
+        def access(role, **extra):
             db.account.return_value = Account('owner','driver@example.org',role,'Demo')
             return self.client.post('/api/workspace/tracking',headers={'X-CSRF-Token':'trial'},
-                                    json={'id':57,'route':{'vehicle':'Van'}})
-        driver = access('courier').json
+                                    json={**extra,'id':57,'route':{'vehicle':'Van','visits':[{},{}]}})
+        driver = access('courier',action='pair').json
         self.assertIn('driver_email=eq.driver%40example.org&id=eq.57',db.call.call_args.args[0])
         self.assertNotIn('key',driver)
         company = access('company').json
@@ -72,7 +72,14 @@ class Trial(unittest.TestCase):
         data = base64.b64decode(payload['box'])
         key = gps.AESGCM(base64.b64decode(company['key']))
         self.assertEqual(json.loads(key.decrypt(data[:12],data[12:],None))[:2],[30,31])
+        self.assertEqual(access('courier').json['topic'], topic)
+        self.assertEqual(access('company', action='confirm', index=0).status_code,403)
+        self.assertEqual(access('courier', action='confirm', index=1).status_code,409)
+        first = access('courier', action='confirm', index=0).json['progress']
+        self.assertEqual(first['done'],1)
+        self.assertEqual(access('courier', action='confirm', index=1, receipt=first['receipt']).json['progress']['done'],2)
         db.call.return_value[0]['id'] = 58
+        self.assertEqual(access('courier', action='confirm', index=1, receipt=first['receipt']).status_code,409)
         self.assertNotEqual(topic,access('company').json['topic'])
         db.call.return_value = []
         self.assertEqual(access('company').status_code,409)
