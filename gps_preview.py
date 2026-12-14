@@ -15,7 +15,6 @@ from flask import Blueprint, abort, render_template, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 app = Blueprint("gps", __name__)
-TTL = 900
 
 
 @app.before_request
@@ -32,7 +31,7 @@ def headers(response):
 
 
 def signer():
-    return URLSafeTimedSerializer(os.environ['ROUTEPLAN_SECRET_KEY'], salt='gps-v1')
+    return URLSafeTimedSerializer(os.environ['ROUTEPLAN_SECRET_KEY'], salt="gps-manual:"+os.environ["VERCEL_URL"])
 
 
 def channel(token):
@@ -58,7 +57,7 @@ def pair():
     url = 'https://' + os.environ['VERCEL_URL'] + '/gps/' + token
     return dict(qr=segno.make(url).svg_data_uri(scale=5), topic=topic, key=encode(key),
                 endpoint=os.environ['SUPABASE_URL'].rstrip('/').replace('https:', 'wss:'),
-                publishable=os.environ['SUPABASE_PUBLISHABLE_KEY'], ttl=TTL)
+                publishable=os.environ['SUPABASE_PUBLISHABLE_KEY'])
 
 
 def parse_fix(data, start):
@@ -93,7 +92,7 @@ def broadcast(topic, payload):
 def receive(token):
     request.max_content_length = 65536
     try:
-        _, issued = signer().loads(token, max_age=TTL, return_timestamp=True)
+        _, issued = signer().loads(token, return_timestamp=True)
     except BadSignature:
         abort(410)
     try:

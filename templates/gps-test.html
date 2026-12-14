@@ -13,16 +13,16 @@ h2{font-size:19px;margin:0;color:#e0f59a}#map{height:52vh;border-radius:12px;bac
 </style>
 <header><strong>R</strong><b>Routeplan</b><small>PREVIEW &nbsp; / &nbsp; GPS TEST</small></header>
 <h1>Live location</h1><main><section><h2 id="status" role="status">Ready to pair</h2>
-<p>Use your own Android phone. Mobile data and Wi-Fi both work. This test broadcasts your location for up to 15 minutes.</p>
+<p>Use your own Android phone. Mobile data and Wi-Fi both work. This test has no time limit.</p>
 <img id="qr" hidden alt="Private Traccar server URL">
 <p id="guide">Start here, then scan the private QR inside Traccar Client and enable tracking.</p>
 <button id="start">Start GPS test</button><button id="end" hidden>Clear map & disconnect</button>
-<p id="timer"></p><p>Stop Traccar on your phone to stop sending. Disconnecting clears this screen. The upload link expires automatically.</p></section>
+<p id="timer"></p><p>Stop Traccar on your phone to stop sending. Disconnecting clears this screen. The upload link stays valid on this preview.</p></section>
 <section><div id="info">No active session</div><div id="map"></div><p id="note">Only the latest position is displayed. OpenStreetMap supplies map tiles for the area in view.</p></section></main>
 <script src="/static/vendor/leaflet.js"></script><script>
 const el=id=>document.getElementById(id), statusText=t=>el('status').textContent=t
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
-let map, dot, socket, tick, retry, pulse, expires, last=0, count=0, sessionId=0
+let map, dot, socket, tick, retry, pulse, started, last=0, count=0, sessionId=0
 if(window.L){
  map=L.map('map').setView([30.4,31.3],7)
  const layer=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map)
@@ -36,9 +36,8 @@ function stop(label){
  statusText(label);el('info').textContent='No active session'
 }
 function update(){
- const remaining=Math.ceil((expires-Date.now())/1000)
- if(remaining<=0)return stop('Session expired')
- el('timer').textContent='Expires in '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
+ const elapsed=Math.floor((Date.now()-started)/1000)
+ el("timer").textContent="Elapsed · "+Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0")
  const age=Math.max(0,Math.floor(Date.now()/1000-last))
  el('info').textContent=last?[(age>90?'Offline':age>30?'Stale':'Live'),count+' fixes',age+'s ago'].join(' · '):'Waiting for GPS…'
 }
@@ -68,7 +67,7 @@ function connect(id,p,key){
    const b=bytes(m.payload.payload.box)
    const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))
    const [lat,lon,t]=JSON.parse(new TextDecoder().decode(raw))
-   if(id!==sessionId||t<=last||Date.now()>=expires)return
+   if(id!==sessionId||t<=last)return
    last=t;count++;update()
    if(!map)return
    if(!dot)dot=L.circleMarker([lat,lon],{radius:10,color:'#141718',fillColor:'#ccff49',fillOpacity:1}).addTo(map)
@@ -83,7 +82,7 @@ el('start').onclick=async()=>{
   const res=await fetch('/gps-test/pair',{method:'POST',headers:{'X-Routeplan':'trial'},signal:AbortSignal.timeout(15000)})
   const p=await res.json(), key=await crypto.subtle.importKey('raw',bytes(p.key),'AES-GCM',false,['decrypt'])
   if(id!==sessionId)return
-  expires=Date.now()+p.ttl*1000;el('start').hidden=true;el('end').hidden=false
+  started=Date.now();el('start').hidden=true;el('end').hidden=false
   update();tick=setInterval(update,1000);connect(id,p,key)
  }catch{stop('Could not connect. Retry.')}
 }

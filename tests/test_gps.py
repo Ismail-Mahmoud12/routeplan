@@ -33,5 +33,10 @@ class Trial(unittest.TestCase):
         self.client.get(url,query_string={'timestamp':time.time(),'lat':30,'lon':31})
         self.assertEqual(send.call_count,2)
         self.assertEqual(set(send.call_args.args[1]),{'box'})
-        with patch('time.time',return_value=time.time()+901):
-            self.assertEqual(self.client.post(url).status_code,410)
+        later = time.time() + 8 * 3600
+        with patch('time.time', return_value=later):
+            result = self.client.post(url, json={'timestamp':later,'lat':30,'lon':31})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(send.call_count, 3)
+        with patch.dict(os.environ, VERCEL_URL='other.example'):
+            self.assertEqual(self.client.post(url).status_code, 410)
