@@ -12,10 +12,6 @@
     release();
     const panel = $('tracking');
     panel.replaceChildren();
-    if (isCourier()) {
-      $('kpis').before(panel);
-      panel.classList.add('surface');
-    }
     panel.hidden = isCourier() ? state.mode !== 'assigned' : !route;
     if (!route && !panel.hidden) {
       panel.textContent = 'Pair Traccar becomes available when a company assigns you a route. Use Refresh routes to check.';

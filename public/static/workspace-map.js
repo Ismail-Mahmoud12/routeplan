@@ -51,7 +51,7 @@ function leafletWorkspaceMap(container, credit, onPick) {
 
 function googleWorkspaceMap(container, key, onPick) {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(fail, 8000);
+    const timeout = setTimeout(() => fail('Google Maps timed out.'), 20000);
     const script = document.createElement('script');
     let map;
     let initialTiles;
@@ -63,15 +63,16 @@ function googleWorkspaceMap(container, key, onPick) {
       delete window.gm_authFailure;
     }
 
-    function fail() {
+    function fail(reason = 'Google Maps could not load.') {
+      container.dataset.googleFailure = reason;
       cleanup();
       if (map) google.maps.event.clearInstanceListeners(map);
       script.remove();
       container.replaceChildren();
-      reject(new Error('Google Maps could not load.'));
+      reject(new Error(reason));
     }
 
-    window.gm_authFailure = fail;
+    window.gm_authFailure = () => fail('Google Maps rejected this site or key.');
     window.routeplanGoogleReady = () => {
       const maps = google.maps;
       const position = ([lat, lng]) => ({lat, lng});
@@ -163,13 +164,13 @@ function googleWorkspaceMap(container, key, onPick) {
     url.search = new URLSearchParams({key, loading: 'async', callback: 'routeplanGoogleReady', v: 'weekly'});
     script.src = url;
     script.async = true;
-    script.onerror = fail;
+    script.onerror = () => fail('Google Maps script unavailable.');
     document.head.append(script);
   });
 }
 
 async function createWorkspaceMap(container, credit, onPick) {
-  const key = container.dataset.googleMapsKey;
+  const key = container.dataset.googleMapsKey?.trim();
   if (key) {
     try {
       const map = await googleWorkspaceMap(container, key, onPick);
@@ -179,6 +180,12 @@ async function createWorkspaceMap(container, credit, onPick) {
     } catch (error) {
       console.warn(error.message);
     }
+  }
+  if (document.getElementById('tracking')) {
+    const notice = document.createElement('p');
+    notice.className = 'map-status';
+    notice.textContent = (container.dataset.googleFailure || 'Google Maps key missing on Preview.') + ' Showing backup map.';
+    container.before(notice);
   }
   container.dataset.mapProvider = 'leaflet';
   return leafletWorkspaceMap(container, credit, onPick);
