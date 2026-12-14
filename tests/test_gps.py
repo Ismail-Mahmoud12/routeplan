@@ -40,3 +40,40 @@ class Trial(unittest.TestCase):
             self.assertEqual(send.call_count, 3)
         with patch.dict(os.environ, VERCEL_URL='other.example'):
             self.assertEqual(self.client.post(url).status_code, 410)
+
+    @patch.dict(os.environ, VERCEL_ENV="preview", ROUTEPLAN_SECRET_KEY="test",
+                VERCEL_URL="preview.example", SUPABASE_URL="https://test.example",
+                SUPABASE_PUBLISHABLE_KEY="test")
+    @patch.object(gps, 'broadcast')
+    @patch('workspace_routes.make_store')
+    def test_assignment(self, make_store, send):
+        import base64
+        import json
+        from workspace_store import Account
+        db = make_store.return_value
+        db.mode = 'supabase'
+        db.call.return_value = [{'id':57,'payload':{'vehicle':'Van'}}]
+        self.client.application.secret_key = 'local'
+        with self.client.session_transaction() as session:
+            session.update(csrf='trial',workspace_token='test')
+        def access(role):
+            db.account.return_value = Account('owner','driver@example.org',role,'Demo')
+            return self.client.post('/api/workspace/tracking',headers={'X-CSRF-Token':'trial'},
+                                    json={'id':57,'route':{'vehicle':'Van'}})
+        driver = access('courier').json
+        self.assertIn('driver_email=eq.driver%40example.org&id=eq.57',db.call.call_args.args[0])
+        self.assertNotIn('key',driver)
+        company = access('company').json
+        self.assertIn('owner=eq.owner',db.call.call_args.args[0])
+        self.assertNotIn('url',company)
+        self.assertEqual(self.client.post(driver['url'],json={'timestamp':time.time(),'lat':30,'lon':31}).status_code,200)
+        topic, payload = send.call_args.args
+        self.assertEqual(topic, company['topic'])
+        data = base64.b64decode(payload['box'])
+        key = gps.AESGCM(base64.b64decode(company['key']))
+        self.assertEqual(json.loads(key.decrypt(data[:12],data[12:],None))[:2],[30,31])
+        db.call.return_value[0]['id'] = 58
+        self.assertNotEqual(topic,access('company').json['topic'])
+        db.call.return_value = []
+        self.assertEqual(access('company').status_code,409)
+        self.assertEqual(access('courier').status_code,409)

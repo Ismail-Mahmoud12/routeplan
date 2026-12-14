@@ -118,7 +118,7 @@ def render_workspace_page(page):
         pass
     google_maps_key = workspace_map_key() if page == "workspace" else None
     return render_template(
-        "workspace.html", google_maps_key=google_maps_key, csrf=csrf(), mode=mode, page=page, types=TYPES,
+        "workspace.html", tracking=os.getenv("VERCEL_ENV") == "preview" and mode == "supabase", google_maps_key=google_maps_key, csrf=csrf(), mode=mode, page=page, types=TYPES,
         osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"),
     )
 

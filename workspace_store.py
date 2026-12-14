@@ -88,7 +88,7 @@ class SupabaseStore:
     def load(self, account, token):
         rows = self.call("/rest/v1/workspaces?select=payload", token=token)
         assignments = self.call(
-            "/rest/v1/assignments?select=payload,created_at&order=created_at.desc", token=token
+            "/rest/v1/assignments?select=id,payload,created_at&order=created_at.desc", token=token
         )
         return {"workspace": rows[0]["payload"] if rows else None, "assignments": assignments}
 

@@ -7,11 +7,14 @@ import json
 import os
 import time
 import urllib.request
+from urllib.parse import quote
 from secrets import token_bytes, token_urlsafe
 
 import segno
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from flask import Blueprint, abort, render_template, request
+from flask import Blueprint, abort, g, render_template, request
+from workspace_routes import api, body, store
+from workspace_store import StoreError
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 app = Blueprint("gps", __name__)
@@ -92,7 +95,7 @@ def broadcast(topic, payload):
 def receive(token):
     request.max_content_length = 65536
     try:
-        _, issued = signer().loads(token, return_timestamp=True)
+        claim, issued = signer().loads(token, return_timestamp=True)
     except BadSignature:
         abort(410)
     try:
@@ -101,7 +104,7 @@ def receive(token):
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):
         abort(400)
     if fix:
-        topic, key = channel(token)
+        topic, key = channel(claim["route"] if isinstance(claim, dict) else token)
         iv = token_bytes(12)
         encrypted = AESGCM(key).encrypt(iv, json.dumps(fix).encode(), None)
         try:
@@ -109,3 +112,35 @@ def receive(token):
         except OSError:
             abort(503)
     return {}
+
+
+@app.post('/api/workspace/tracking')
+@api(write=True)
+def tracking():
+    """Use database assignment identity, never a client-provided channel."""
+    db = store()
+    if db.mode != 'supabase':
+        raise StoreError("Tracking requires Supabase.", 409)
+    data = body()
+    courier = g.account.role == 'courier'
+    selector = 'driver_email' if courier else 'owner'
+    identity = g.account.email if courier else g.account.id
+    query = '/rest/v1/assignments?select=id,payload&'+selector+'=eq.'+quote(identity, safe='')
+    if courier:
+        assignment = data.get('id')
+        if type(assignment) is not int:
+            raise ValueError("Refresh assigned routes.")
+        query += '&id=eq.' + str(assignment)
+    rows = db.call(query, token=g.workspace_token)
+    matches = [row for row in rows if row['payload'] == data.get('route')]
+    if len(matches) != 1:
+        raise StoreError("Dispatch changed. Refresh your routes.", 409)
+    scope = 'assignment:' + os.environ['VERCEL_URL'] + ':' + str(matches[0]['id'])
+    if courier:
+        token = signer().dumps({'route':scope, 'nonce':token_urlsafe(16)})
+        url = 'https://' + os.environ['VERCEL_URL'] + '/gps/' + token
+        return dict(url=url, qr=segno.make(url).svg_data_uri(scale=5))
+    topic, key = channel(scope)
+    return dict(topic=topic, key=encode(key),
+                endpoint=os.environ['SUPABASE_URL'].rstrip('/').replace('https:', 'wss:'),
+                publishable=os.environ['SUPABASE_PUBLISHABLE_KEY'])

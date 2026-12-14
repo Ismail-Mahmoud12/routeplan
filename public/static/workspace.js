@@ -7,6 +7,7 @@ const state = {
   draft: null, assignments: [], activeRoute: 0, map: null, mapReady: null,
   mapEpoch: 0, mapPick: false, busy: false, editing: null, dirty: false,
 };
+const assignmentIds = new WeakMap();
 const geometryCache = new WeakMap();
 const money = new Intl.NumberFormat('en-EG', {style: 'currency', currency: 'EGP'});
 
@@ -82,7 +83,7 @@ async function hydrate(open = false) {
   const data = await api('/api/workspace');
   state.account = data.account;
   state.draft = data.workspace || {fleet: [], orders: [], depot: data.depot, fuel_price: 15};
-  state.assignments = data.assignments.map(item => item.payload);
+  state.assignments = data.assignments.map(item => { assignmentIds.set(item.payload, item.id); return item.payload; });
   state.activeRoute = 0;
   state.dirty = false;
   if (open) state.mode = data.account.role === 'courier' ? 'assigned' : 'planner';
@@ -136,7 +137,7 @@ $('assigned-tab').onclick = () => modeChange('assigned');
 $('independent-tab').onclick = () => modeChange('planner');
 $('refresh-routes').onclick = () => task(async () => {
   const data = await api('/api/workspace');
-  state.assignments = data.assignments.map(item => item.payload);
+  state.assignments = data.assignments.map(item => { assignmentIds.set(item.payload, item.id); return item.payload; });
   state.activeRoute = 0;
   render();
 }, 'Refreshing company routes…', 'Company routes refreshed.');
@@ -464,6 +465,7 @@ async function drawMap() {
   if (epoch !== state.mapEpoch) return;
   const route = selected();
   state.map.clear();
+  window.routeTracking?.(route, assignmentIds.get(route));
   $('turns').replaceChildren();
   if (!route) {
     if (state.mode === 'planner') {

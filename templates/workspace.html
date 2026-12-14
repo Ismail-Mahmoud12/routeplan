@@ -16,6 +16,7 @@
   <script src="/static/workspace-map.js" defer></script>
   {% endif %}
   <script src="/static/workspace-editors.js" defer></script>
+  {% if tracking and page == "workspace" %}<script src="/static/tracking.js" defer></script>{% endif %}
   <script src="/static/workspace.js" defer></script>
 </head>
 <body data-page="{{ page }}" data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">
@@ -104,6 +105,7 @@
       <div class="right-pane">
         <section class="surface map-panel">
           <div class="panel-head"><h2>Egypt route map</h2><div class="row"><button id="pick-map">Add stop on map</button><button id="fit-map">Fit routes</button></div></div>
+          {% if tracking %}<div class="panel-head" id="tracking" hidden></div>{% endif %}
           <div id="egypt-map" aria-label="Egypt route map"{% if google_maps_key %} data-google-maps-key="{{ google_maps_key }}"{% endif %}></div>
           <div class="map-footer">
             <p id="map-status" class="map-status" role="status"></p>

@@ -13,7 +13,15 @@ function leafletWorkspaceMap(container, credit, onPick) {
     onPick([point.lat, point.lng]);
   });
 
+  let driver;
   return {
+    locate(point, focus) {
+      driver?.remove();
+      if (!point) return;
+      driver = L.circleMarker(point, {radius:10, fillColor:'#c9fa45', fillOpacity:1,
+        color:'#101923', weight:4, interactive:false, pane:'markerPane'}).addTo(map);
+      if (focus) map.setView(point,16);
+    },
     clear: () => layer.clearLayers(),
     fit(points) {
       map.invalidateSize();
@@ -81,13 +89,21 @@ function googleWorkspaceMap(container, key, onPick) {
       });
       const layers = [];
       const popup = new maps.InfoWindow();
-      let pendingFit;
+      let pendingFit, driver;
       map.addListener('click', ({latLng}) => {
         if (latLng) onPick([latLng.lat(), latLng.lng()]);
       });
       initialTiles = maps.event.addListenerOnce(map, 'tilesloaded', () => {
         cleanup();
         resolve({
+          locate(point, focus) {
+            driver?.setMap(null);
+            if (!point) return;
+            driver = new maps.Marker({map, position:position(point), zIndex:99999,
+              title:'Courier GPS', icon:{path:maps.SymbolPath.CIRCLE, scale:10,
+              strokeColor:'#101923', strokeWeight:4, fillColor:'#c9fa45', fillOpacity:1}});
+            if (focus) { map.setCenter(position(point)); map.setZoom(16); }
+          },
           clear() {
             popup.close();
             layers.splice(0).forEach(layer => layer.setMap(null));
