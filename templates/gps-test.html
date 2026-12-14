@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Routeplan · GPS preview</title><link rel="stylesheet" href="/static/vendor/leaflet.css">
+<style>
+*{box-sizing:border-box}body{background:#090b0c;color:#f4f6ef;font:16px/1.55 system-ui;margin:0 auto;padding:4vw;max-width:1440px}
+header{display:flex;gap:12px;align-items:center;border-bottom:1px solid #333;padding-bottom:20px;font-size:21px}
+strong,button{border:none;border-radius:10px;padding:12px 18px;color:#111;background:#e0f59a;font:bold 16px system-ui}
+button{cursor:pointer;width:100%}button:hover{box-shadow:0 0 22px #ddff7730}button:disabled{opacity:.55}
+small,p{color:#acb5b9}small{margin-left:auto;font-size:13px}h1{letter-spacing:-.04em;font-size:clamp(32px,4vw,54px);margin:24px 0}
+main{display:grid;grid-template-columns:320px 1fr;gap:18px}section{border:1px solid #384031;border-radius:18px;background:#111416;padding:20px}
+h2{font-size:19px;margin:0;color:#e0f59a}#map{height:52vh;border-radius:12px;background:#30383e}img{width:100%;background:white;border-radius:12px}
+#info{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;margin-bottom:16px}p{font-size:14px}#timer{color:#e0f59a}
+@media(max-width:780px){main{grid-template-columns:1fr}img{max-width:260px}}
+</style>
+<header><strong>R</strong><b>Routeplan</b><small>PREVIEW &nbsp; / &nbsp; GPS TEST</small></header>
+<h1>Live location</h1><main><section><h2 id="status" role="status">Ready to pair</h2>
+<p>Use your own Android phone. Mobile data and Wi-Fi both work. This test broadcasts your location for up to 15 minutes.</p>
+<img id="qr" hidden alt="Private Traccar server URL">
+<p id="guide">Start here, then scan the private QR inside Traccar Client and enable tracking.</p>
+<button id="start">Start GPS test</button><button id="end" hidden>Clear map & disconnect</button>
+<p id="timer"></p><p>Stop Traccar on your phone to stop sending. Disconnecting clears this screen. The upload link expires automatically.</p></section>
+<section><div id="info">No active session</div><div id="map"></div><p id="note">Only the latest position is displayed. OpenStreetMap supplies map tiles for the area in view.</p></section></main>
+<script src="/static/vendor/leaflet.js"></script><script>
+const el=id=>document.getElementById(id), statusText=t=>el('status').textContent=t
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+let map, dot, socket, tick, retry, pulse, expires, last=0, count=0, sessionId=0
+if(window.L){
+ map=L.map('map').setView([30.4,31.3],7)
+ const layer=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map)
+ layer.once('tileerror',()=>{el('note').textContent='Map tiles unavailable. The fix counter still works.'})
+}
+function stop(label){
+ sessionId++;clearInterval(tick);clearTimeout(retry);clearInterval(pulse);socket?.close()
+ dot?.remove();dot=null;map?.setView([30.4,31.3],7,{animate:false});last=count=0
+ el('qr').hidden=el('end').hidden=true;el('qr').removeAttribute('src')
+ el('start').hidden=el('start').disabled=false;el('timer').textContent=''
+ statusText(label);el('info').textContent='No active session'
+}
+function update(){
+ const remaining=Math.ceil((expires-Date.now())/1000)
+ if(remaining<=0)return stop('Session expired')
+ el('timer').textContent='Expires in '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
+ const age=Math.max(0,Math.floor(Date.now()/1000-last))
+ el('info').textContent=last?[(age>90?'Offline':age>30?'Stale':'Live'),count+' fixes',age+'s ago'].join(' · '):'Waiting for GPS…'
+}
+function connect(id,p,key){
+ const topic='realtime:'+p.topic
+ const ws=socket=new WebSocket(p.endpoint+'/realtime/v1/websocket?vsn=1.0.0&apikey='+encodeURIComponent(p.publishable))
+ const send=(topic,event,payload,ref)=>ws.send(JSON.stringify({topic,event,payload,ref}))
+ const timeout=setTimeout(()=>ws.close(),12000)
+ ws.onopen=()=>send(topic,'phx_join',{config:{broadcast:{self:false,ack:false},presence:{enabled:false},postgres_changes:[],private:false}},'1')
+ ws.onclose=()=>{
+  clearTimeout(timeout)
+  if(id!==sessionId)return
+  clearInterval(pulse);statusText('Reconnecting…');retry=setTimeout(()=>connect(id,p,key),3000)
+ }
+ ws.onmessage=async e=>{
+  if(id!==sessionId)return
+  const m=JSON.parse(e.data)
+  if(m.event==='phx_reply'&&m.ref==='1'){
+   clearTimeout(timeout)
+   if(m.payload.status!=='ok')return stop('Channel unavailable')
+   statusText('Receiver connected');el('qr').src=p.qr;el('qr').hidden=false
+   pulse=setInterval(()=>send('phoenix','heartbeat',{},String(Date.now())),20000)
+  }
+  if(m.event==='phx_error'||m.event==='phx_close')ws.close()
+  if(m.event!=='broadcast'||m.payload.event!=='fix')return
+  try{
+   const b=bytes(m.payload.payload.box)
+   const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))
+   const [lat,lon,t]=JSON.parse(new TextDecoder().decode(raw))
+   if(id!==sessionId||t<=last||Date.now()>=expires)return
+   last=t;count++;update()
+   if(!map)return
+   if(!dot)dot=L.circleMarker([lat,lon],{radius:10,color:'#141718',fillColor:'#ccff49',fillOpacity:1}).addTo(map)
+   dot.setLatLng([lat,lon]);map.setView([lat,lon],count===1?16:map.getZoom())
+  }catch{}
+ }
+}
+el('start').onclick=async()=>{
+ const id=++sessionId
+ el('start').disabled=true;statusText('Connecting…')
+ try{
+  const res=await fetch('/gps-test/pair',{method:'POST',headers:{'X-Routeplan':'trial'},signal:AbortSignal.timeout(15000)})
+  const p=await res.json(), key=await crypto.subtle.importKey('raw',bytes(p.key),'AES-GCM',false,['decrypt'])
+  if(id!==sessionId)return
+  expires=Date.now()+p.ttl*1000;el('start').hidden=true;el('end').hidden=false
+  update();tick=setInterval(update,1000);connect(id,p,key)
+ }catch{stop('Could not connect. Retry.')}
+}
+el('end').onclick=()=>stop('Disconnected')
+window.onpagehide=()=>stop('Disconnected')
+</script></html>

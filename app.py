@@ -115,5 +115,10 @@ def plan():
     )
 
 
+if os.getenv("VERCEL_ENV") == "preview":
+    from gps_preview import app as gps_preview
+    app.register_blueprint(gps_preview)
+
+
 if __name__ == "__main__":
     app.run(port=3000)
