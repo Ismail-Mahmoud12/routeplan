@@ -243,7 +243,8 @@ function render() {
       visit.priority === 'urgent' ? 'Urgent' : 'Normal'].map(value => el('td', value)));
     return row;
   }));
-  drawMap();
+  window.routeTracking?.(route, assignmentIds.get(route));
+  drawMap().catch(() => { document.getElementById('map-status').textContent = 'Map unavailable. Refresh to retry.'; });
 }
 
 function changed() {
@@ -465,7 +466,6 @@ async function drawMap() {
   if (epoch !== state.mapEpoch) return;
   const route = selected();
   state.map.clear();
-  window.routeTracking?.(route, assignmentIds.get(route));
   $('turns').replaceChildren();
   if (!route) {
     if (state.mode === 'planner') {

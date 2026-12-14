@@ -5,15 +5,27 @@
   let release = () => {};
   const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   window.addEventListener('pagehide', () => release());
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && state.account) render();
+  });
   window.routeTracking = (route, id) => {
     release();
     const panel = $('tracking');
     panel.replaceChildren();
-    panel.hidden = !route || (isCourier() && state.mode !== 'assigned');
+    if (isCourier()) {
+      $('kpis').before(panel);
+      panel.classList.add('surface');
+    }
+    panel.hidden = isCourier() ? state.mode !== 'assigned' : !route;
+    if (!route && !panel.hidden) {
+      panel.textContent = 'Pair Traccar becomes available when a company assigns you a route. Use Refresh routes to check.';
+      return;
+    }
     if (panel.hidden) return;
     panel.style.cssText = 'flex-wrap:wrap;background:#191e18;border-top:1px solid #343b30';
-    const status = el('span', 'GPS · ' + route.driver);
+    const status = el('span', 'GPS · ' + (isCourier() ? route.vehicle : route.driver));
     const action = el('button', isCourier() ? 'Pair Traccar' : 'Track driver');
+    if (isCourier()) action.className = 'primary';
     const focus = el('button', 'Locate');
     focus.hidden = true;
     const controls = el('div', undefined, 'row');
@@ -56,7 +68,7 @@
         }
       };
       box.append(el('p','Share your location with the dispatching company for this route. Scan in Traccar or paste the server URL, then start tracking. Keep this code private.'),
-        img,copy,input,el('p','Stop Traccar on your phone when finished. Hiding this code does not stop uploads.'));
+        copy,input,img,el('p','Stop Traccar on your phone when finished. Hiding this code does not stop uploads.'));
       panel.append(box);
       action.textContent = 'Hide code';
       action.onclick = reset;
