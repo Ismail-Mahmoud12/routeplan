@@ -1,6 +1,7 @@
 """Benchmark three dispatch methods against one set of travel estimates."""
 
 from dataclasses import replace
+from time import monotonic
 
 from road_network import RoadNetworkError
 
@@ -113,30 +114,57 @@ def rank_plans(plans):
     return {"winners": winners, "reason": "tie"}
 
 
-def compare_dispatch(workspace, use_roads=True):
-    try:
-        problem = prepare_dispatch(workspace, use_roads)
-    except RoadNetworkError:
-        problem = replace(prepare_dispatch(workspace, use_roads=False), source="unavailable")
-    plans = {
-        "manual": greedy_dispatch(workspace, problem),
-        "nearest": greedy_dispatch(workspace, problem, nearest=True),
-    }
-    try:
-        plans["ortools"] = solve_dispatch(workspace, problem=problem)
-    except NoFeasiblePlan as error:
-        plans["ortools"] = {"error": str(error)}
+def baselines(workspace, problem):
+    return {"manual": greedy_dispatch(workspace, problem),
+            "nearest": greedy_dispatch(workspace, problem, nearest=True)}
+
+
+def dispatch_snapshot(workspace, use_roads):
+    """Keep comparison routes alongside the dispatch, without saving a large matrix."""
+    started = monotonic()
+    problem = prepare_dispatch(workspace, use_roads)
+    plan = solve_dispatch(workspace, problem=problem)
+    reference = baselines(workspace, problem)
+    plan["planning_seconds"] = round(monotonic() - started, 2)
+    return plan, reference
+
+
+def compare_dispatch(workspace, use_roads=True, saved=None):
+    previous = saved.get("plan") if saved else None
+    reference = saved.get("benchmarks") if previous else None
+    if reference:
+        plans = dict(reference)
+    else:
+        roads = previous.get("routing_source") == "osrm" if previous else use_roads
+        try:
+            problem = prepare_dispatch(workspace, roads)
+        except RoadNetworkError:
+            problem = replace(prepare_dispatch(workspace, use_roads=False), source="unavailable")
+        plans = baselines(workspace, problem)
+    if previous:
+        plans["ortools"] = dict(previous)
+    else:
+        try:
+            plans["ortools"] = solve_dispatch(workspace, problem=problem)
+        except NoFeasiblePlan as error:
+            plans["ortools"] = {"error": str(error)}
+    legacy = bool(previous and not reference)
     total = len(workspace["orders"])
     urgent = sum(order["priority"] == "urgent" for order in workspace["orders"])
     manual_orders = served_orders(plans["manual"])
     for plan in plans.values():
         if "error" in plan:
             continue
+        if "operating_cost" not in plan:
+            plan["operating_cost"] = round(sum(r["cost"] + r["minutes"] *
+                                                workspace["hourly_cost"] / 60 for r in plan["routes"]), 2)
         served = served_orders(plan)
         plan["urgent_served"] = sum(workspace["orders"][i]["priority"] == "urgent" for i in served)
         plan["total_minutes"] = sum(route["minutes"] for route in plan["routes"])
         plan["same_orders_as_manual"] = served == manual_orders
     return {
-        "plans": plans, "ranking": rank_plans(plans), "routing_source": problem.source,
+        "reused": bool(previous), "legacy": legacy,
+        "plans": plans, "ranking": ({"winners": [], "reason": "legacy"} if legacy else rank_plans(plans)),
+        "routing_source": plans["manual"]["routing_source"],
         "order_count": total, "urgent_count": urgent, "vehicle_count": len(workspace["fleet"]),
     }

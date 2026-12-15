@@ -76,6 +76,48 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(courier.post("/api/workspace/compare", json={"source": "sample"},
                                       headers=courier_headers).status_code, 403)
 
+    def test_saved_comparison_reuses_exact_dispatch_and_costs(self):
+        company, headers = self.signup("company", "saved@example.com")
+        courier, _ = self.signup("courier", "driver@example.com")
+        draft = dict(sample(), fuel_price=24.5, hourly_cost=65.5, depot_address="Custom")
+        url = "/api/workspace/compare"
+
+        def compare(data):
+            return company.post(url, json=data, headers=headers)
+
+        self.assertEqual(compare({"source": "saved"}).status_code, 400)
+        dispatch = company.post("/api/workspace/dispatch", json=draft, headers=headers).json
+        before = courier.get("/api/workspace").json["assignments"]
+        self.assertNotIn("benchmarks", dispatch["workspace"])
+        company.put("/api/workspace", json=draft, headers=headers)
+        with patch("plan_comparison.solve_dispatch", side_effect=AssertionError), \
+             patch("plan_comparison.prepare_dispatch", side_effect=AssertionError), \
+             patch("plan_comparison.baselines", side_effect=AssertionError):
+            for request in [{"source": "saved"}, dict(draft, source="draft")]:
+                data = compare(request).json
+                self.assertTrue(data["reused"])
+                self.assertFalse(data["legacy"])
+                for key, value in dispatch["plan"].items():
+                    self.assertEqual(data["plans"]["ortools"][key], value)
+                if request["source"] == "saved":
+                    self.assertEqual(data["inputs"], draft)
+        changed = compare(dict(draft, source="draft", fuel_price=10)).json
+        self.assertFalse(changed["reused"])
+        self.assertEqual(courier.get("/api/workspace").json["assignments"], before)
+        self.assertEqual(company.get("/api/workspace").json["workspace"], dispatch["workspace"])
+        company.put("/api/workspace", json=dict(draft, hourly_cost=100), headers=headers)
+        self.assertEqual(compare({"source": "saved"}).status_code, 400)
+
+    def test_legacy_comparison_keeps_routes_without_claiming_shared_matrix(self):
+        from plan_comparison import compare_dispatch
+        draft = sample()
+        plan = solve_dispatch(draft, False)
+        with patch("plan_comparison.solve_dispatch", side_effect=AssertionError):
+            result = compare_dispatch(draft, False, {"plan": plan})
+        self.assertTrue(result["legacy"])
+        self.assertEqual(result["ranking"]["winners"], [])
+        self.assertEqual(result["plans"]["ortools"]["routes"], plan["routes"])
+
     def test_courier_plan_does_not_publish_company_assignment(self):
         courier, headers = self.signup("courier", "driver@example.com")
         data = sample()

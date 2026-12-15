@@ -59,7 +59,7 @@
         <label>Time cost (EGP / vehicle-hour)<input id="comparison-hourly" type="number" min="0" max="100000" step="0.01" value="60" required></label>
       </div>
     </details>
-    <div class="row comparison-run"><button class="primary" id="run-compare">Run comparison</button></div>
+    <div class="row comparison-run"><button type="button" id="use-workspace" hidden>Compare saved plan</button><button class="primary" id="run-compare">Run comparison</button></div>
     <p id="comparison-status" class="muted" role="status" hidden></p>
   </form>
   <div id="comparison-results" hidden>

@@ -9,7 +9,7 @@ from secrets import compare_digest, token_urlsafe
 from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, session, url_for
 
 from fleet_solver import solve_dispatch
-from plan_comparison import compare_dispatch
+from plan_comparison import compare_dispatch, dispatch_snapshot
 from road_network import RoadNetworkError
 from workspace_data import DEFAULT_DEPOT, TYPES, email, label, read_fleet, read_orders, workspace
 from workspace_store import StoreError, make_store
@@ -160,9 +160,12 @@ def auth(action):
 @routes.get("/api/workspace")
 @api()
 def load():
+    loaded = store().load(g.account, g.workspace_token)
+    if loaded["workspace"]:
+        loaded["workspace"].pop("benchmarks", None)
     return jsonify(
         account={"name": g.account.name, "role": g.account.role, "email": g.account.email},
-        depot=DEFAULT_DEPOT, **store().load(g.account, g.workspace_token),
+        depot=DEFAULT_DEPOT, **loaded,
     )
 
 
@@ -193,10 +196,15 @@ def compare():
         raise StoreError("Plan comparison is available in company workspaces.", 403)
     data = body()
     source = data.get("source")
+    saved = None
+    if source in ("workspace", "draft", "saved"):
+        saved = store().load(g.account, g.workspace_token)["workspace"]
     if source == "draft":
         draft = data
-    elif source == "workspace":
-        draft = store().load(g.account, g.workspace_token)["workspace"]
+    elif source in ("workspace", "saved"):
+        draft = saved
+        if source == "saved" and not (saved and saved.get("plan")):
+            raise ValueError("No saved dispatch. Optimize in Workspace first.")
         if not draft:
             raise ValueError("Save a workspace with vehicles and orders first.")
     elif source == "sample":
@@ -217,14 +225,25 @@ def compare():
     else:
         raise ValueError("Choose a dataset.")
     payload = workspace(draft, g.account.role)
-    return jsonify(compare_dispatch(payload, use_roads=os.environ.get("ROUTEPLAN_USE_ROADS", "1") != "0"))
+    if saved and source == "draft" and workspace(saved, g.account.role) != payload:
+        saved = None
+    result = compare_dispatch(payload, os.environ.get("ROUTEPLAN_USE_ROADS", "1") != "0", saved)
+    if source == "saved":
+        result["inputs"] = payload
+    return jsonify(result)
 
 
 @routes.put("/api/workspace")
 @api(write=True)
 def save():
     payload = workspace(body(), g.account.role)
+    previous = store().load(g.account, g.workspace_token)["workspace"]
+    if previous and workspace(previous, g.account.role) == payload:
+        for key in ("plan", "benchmarks"):
+            if key in previous:
+                payload[key] = previous[key]
     store().save(g.account, g.workspace_token, payload)
+    payload.pop("benchmarks", None)
     return jsonify(workspace=payload)
 
 
@@ -241,9 +260,13 @@ def dispatch():
             vehicle["driver_name"] = g.account.name
             vehicle["driver_email"] = g.account.email
     use_roads = os.environ.get("ROUTEPLAN_USE_ROADS", "1") != "0"
-    plan = solve_dispatch(payload, use_roads)
+    if is_company:
+        plan, payload["benchmarks"] = dispatch_snapshot(payload, use_roads)
+    else:
+        plan = solve_dispatch(payload, use_roads)
     if is_company and not plan["routes"]:
         raise ValueError("No orders are assigned. The previous dispatch has been preserved.")
     payload["plan"] = plan
     store().save(g.account, g.workspace_token, payload, plan["routes"] if is_company else None)
+    payload.pop("benchmarks", None)
     return jsonify(workspace=payload, plan=plan)

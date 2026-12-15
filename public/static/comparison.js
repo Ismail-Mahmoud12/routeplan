@@ -11,10 +11,10 @@ const explanations = {
   nearest: 'Chooses the closest pickup on the earliest feasible service day.',
   ortools: 'Prioritizes coverage, then fuel and time cost.',
 };
-const colors = ['#2468d8', '#00836f', '#7446b4', '#a04c13', '#aa3864', '#067c9b'];
+
 const number = new Intl.NumberFormat('en-EG', {maximumFractionDigits: 2});
 const money = new Intl.NumberFormat('en-EG', {style: 'currency', currency: 'EGP'});
-const distance = value => number.format(value) + ' km';
+const distance = value => value.toFixed(2) + ' km';
 const fleetTime = value => {
   const minutes = Math.round(value);
   return number.format(Math.floor(minutes / 60)) + 'h ' + minutes % 60 + 'm';
@@ -34,7 +34,7 @@ let method = 'manual';
 let mapPromise;
 let mapController;
 let redraw = 0;
-const geometryCache = new WeakMap();
+
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -92,6 +92,9 @@ function showDraft() {
 
 function draftChanged(text) {
   showDraft();
+  ++redraw;
+  mapController?.abort();
+  byId('comparison-results').hidden = true;
   status(text || (result ? 'Inputs changed. Run the comparison to refresh the results.' : ''));
 }
 
@@ -174,7 +177,7 @@ bindEgyptAddressSearch(byId('comparison-search-depot'), address, byId('compariso
   byId('comparison-lat').value = match.lat;
   byId('comparison-lng').value = match.lon;
   updateDepotLabel();
-  if (result) status('Depot changed. Run the comparison to refresh the results.');
+  if (result) draftChanged();
 });
 address.addEventListener('input', updateDepotLabel);
 address.addEventListener('keydown', event => {
@@ -210,7 +213,8 @@ async function comparisonRequest(url, payload) {
 
 function setBusy(value) {
   busy = value;
-  for (const id of ['run-compare', 'comparison-add-vehicle', 'comparison-add-order',
+  byId('compare-form').querySelector('.depot-settings').inert = value;
+  for (const id of ['use-workspace', 'run-compare', 'comparison-add-vehicle', 'comparison-add-order',
     'comparison-upload-fleet', 'comparison-upload-orders', 'fleet-import-button']) {
     byId(id).disabled = value;
   }
@@ -256,29 +260,67 @@ bindImport('comparison-upload-fleet', 'comparison-fleet', 'fleet');
 bindImport('comparison-upload-orders', 'comparison-orders', 'orders');
 bindImport('fleet-import-button', 'fleet-import-file', 'fleet', true);
 showDraft();
-for (const id of ['comparison-hourly', 'comparison-fuel']) byId(id).onchange = () => draftChanged();
+for (const id of ['comparison-hourly', 'comparison-fuel', 'comparison-lat', 'comparison-lng', 'comparison-address']) {
+  byId(id).addEventListener('input', () => { if (result) draftChanged(); });
+}
 
-byId('compare-form').onsubmit = async event => {
+function applySettings(inputs) {
+  address.value = inputs.depot_address || '';
+  byId('comparison-lat').value = inputs.depot[0];
+  byId('comparison-lng').value = inputs.depot[1];
+  byId('comparison-fuel').value = inputs.fuel_price;
+  byId('comparison-hourly').value = inputs.hourly_cost ?? 60;
+  updateDepotLabel();
+}
+
+async function loadSettings() {
+  setBusy(true);
+  try {
+    const response = await fetch('/api/workspace', {cache: 'no-store', signal: AbortSignal.timeout(10000)});
+    if (!response.ok) throw new Error();
+    const {workspace} = await response.json();
+    if (workspace) applySettings(workspace);
+    byId('use-workspace').hidden = !workspace?.plan;
+    if (workspace?.plan) status('Compare saved plan loads the last dispatch and replaces comparison inputs only.');
+  } catch {
+    status('Workspace settings unavailable. Check the depot and costs before comparing.', true);
+  } finally {
+    setBusy(false);
+  }
+}
+loadSettings();
+byId('use-workspace').onclick = () => runComparison(true);
+byId('compare-form').onsubmit = event => {
   event.preventDefault();
+  runComparison(false);
+};
+
+async function runComparison(saved) {
   if (busy) return;
-  if (!draft.fleet.length || !draft.orders.length) {
+  if (!saved && (!draft.fleet.length || !draft.orders.length)) {
     status('Add at least one vehicle and one order.', true);
     return;
   }
   setBusy(true);
-  status('Comparing three plans…');
+  status(saved ? 'Loading saved dispatch…' : 'Comparing three plans…');
   const depotAddress = address.value.trim();
   try {
-    const data = await comparisonRequest('/api/workspace/compare', {
+    const data = await comparisonRequest('/api/workspace/compare', saved ? {source: 'saved'} : {
       source: 'draft', ...draft, depot: depot(), depot_address: depotAddress,
       hourly_cost: byId('comparison-hourly').valueAsNumber,
       fuel_price: byId('comparison-fuel').valueAsNumber,
     });
     result = data;
-    resultDepotAddress = depotAddress;
+    if (data.inputs) {
+      applySettings(data.inputs);
+      draft.fleet = data.inputs.fleet;
+      draft.orders = data.inputs.orders;
+      showDraft();
+    }
+    resultDepotAddress = address.value.trim();
     byId('comparison-results').hidden = false;
-    status(data.order_count + ' orders · ' + data.vehicle_count + ' vehicles compared.');
-    byId('comparison-source').textContent = data.routing_source === 'osrm'
+    status((data.reused ? 'Saved Workspace plan · no re-optimization · ' : '') + data.order_count + ' orders · ' + data.vehicle_count + ' vehicles compared.');
+    byId('comparison-source').textContent = data.legacy ? 'Original plan · rebuilt baselines' : data.routing_source === 'osrm'
       ? 'Shared OSRM road matrix' : data.routing_source === 'estimate'
         ? 'Shared estimated travel matrix' : 'OSRM unavailable · shared estimated travel matrix';
     selectMethod(data.plans.ortools.error ? 'manual' : 'ortools');
@@ -317,7 +359,7 @@ function selectMethod(key) {
   }));
   byId('comparison-map-title').textContent = methods[key] + ' routes';
   byId('comparison-map-insight').textContent = plan.error || explanations[key] + ' ' +
-    plan.routes.length + ' vehicles used · ' + plan.unassigned.length + ' orders unassigned.';
+    plan.routes.length + ' vehicles used · ' + plan.unassigned.length + ' orders unassigned · Fuel + time ' + money.format(plan.operating_cost);
   const selector = byId('comparison-vehicle');
   selector.replaceChildren(new Option('All routes', ''),
     ...(plan.routes || []).map((route, index) => new Option(
@@ -355,6 +397,11 @@ function renderCharts() {
 }
 
 function renderSummary() {
+  if (result.legacy) {
+    byId('comparison-winner').textContent = 'Saved route retained. Baselines were calculated separately.';
+    byId('comparison-savings').textContent = 'Dispatch again to compare costs on one shared matrix.';
+    return;
+  }
   const {winners, reason} = result.ranking;
   const labels = winners.map(key => methods[key]).join(' and ');
   const explanations = {
@@ -412,31 +459,8 @@ async function drawMap() {
     const points = [depot, ...visible.flatMap(route => route.visits.map(visit => visit.point))];
     map.pin(depot, 'D', resultDepotAddress || 'Fleet depot', null, true);
     map.fit(points);
-    const outline = route => [route.depot, ...route.visits.map(visit => visit.point), route.depot];
-    if (!selected) {
-      visible.forEach((route, index) => map.path(outline(route), colors[index % colors.length], true));
-      status.textContent = 'Fleet overview shows stop-to-stop links. Select a vehicle for street geometry.';
-      return;
-    }
-    const hue = colors[Number(selection) % colors.length];
-    selected.visits.forEach((visit, index) => map.pin(visit.point, index + 1,
-      visit.order + ' · ' + visit.kind + (visit.address ? ' · ' + visit.address : ''), hue));
-    status.textContent = 'Loading street geometry…';
-    let geometry = geometryCache.get(selected);
-    if (!geometry) {
-      mapController = new AbortController();
-      const signal = AbortSignal.any([mapController.signal, AbortSignal.timeout(10000)]);
-      try {
-        geometry = await fetchStreetGeometry(selected, signal, false);
-        if (!geometry.segments.some(segment => segment.estimated)) geometryCache.set(selected, geometry);
-      } catch {
-        geometry = {segments: [{points: outline(selected), estimated: true}]};
-      }
-    }
-    if (epoch !== redraw) return;
-    geometry.segments.forEach(segment => map.path(segment.points, hue, segment.estimated));
-    status.textContent = geometry.segments.some(segment => segment.estimated)
-      ? 'Dashed links indicate unavailable street geometry.' : 'Street geometry from OSRM.';
+    mapController = new AbortController();
+    await drawFleetPaths(map, visible, selected, Number(selection), status, mapController);
   } catch {
     if (epoch === redraw) status.textContent = 'The map could not load. The comparison metrics are available above.';
   }

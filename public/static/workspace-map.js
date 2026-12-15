@@ -43,8 +43,9 @@ function leafletWorkspaceMap(container, credit, onPick) {
     },
     path(points, hue, estimated) {
       const options = {dashArray: estimated ? '6 6' : null, interactive: false};
-      L.polyline(points, {...options, color: '#fff', weight: 9}).addTo(layer);
-      L.polyline(points, {...options, color: hue, weight: 6}).addTo(layer);
+      const border = L.polyline(points, {...options, color: '#fff', weight: 9}).addTo(layer);
+      const line = L.polyline(points, {...options, color: hue, weight: 6}).addTo(layer);
+      return () => { layer.removeLayer(border); layer.removeLayer(line); };
     },
   };
 }
@@ -146,16 +147,19 @@ function googleWorkspaceMap(container, key, onPick) {
             const path = points.map(position);
             const casing = {map, path, clickable: false, strokeColor: '#fff', strokeWeight: 9};
             const line = {...casing, strokeColor: hue, strokeWeight: 6};
+            const parts = [];
             if (estimated) {
-              line.strokeOpacity = 0;
+              line.strokeOpacity = 0.25;
               line.icons = [{
-                icon: {path: 'M 0,-1 0,1', strokeColor: hue, strokeWeight: 5, scale: 2},
+                icon: {path: 'M 0,-1 0,1', strokeColor: hue, strokeWeight: 5, strokeOpacity: 1, scale: 2},
                 offset: '0', repeat: '13px',
               }];
             } else {
-              layers.push(new maps.Polyline(casing));
+              parts.push(new maps.Polyline(casing));
             }
-            layers.push(new maps.Polyline(line));
+            parts.push(new maps.Polyline(line));
+            layers.push(...parts);
+            return () => parts.forEach(part => part.setMap(null));
           },
         });
       });
@@ -222,4 +226,52 @@ async function fetchStreetGeometry(route, signal, includeTurns = true) {
     }
   }
   return {segments, turns};
+}
+
+const colors = ['#2468d8', '#00836f', '#7446b4', '#a04c13', '#aa3864', '#067c9b', '#d33d28', '#315481', '#597712', '#c028af', '#009ea2', '#624033'];
+const overviewCache = new WeakMap();
+
+async function drawFleetPaths(map, visible, selected, selectedIndex, status, controller) {
+  const outline = route => [route.depot, ...route.visits.map(visit => visit.point), route.depot];
+  const hue = index => colors[(selected ? selectedIndex : index) % colors.length];
+  if (selected) {
+    selected.visits.forEach((visit, index) => map.pin(visit.point, index + 1,
+      visit.order + ' · ' + visit.kind + (visit.address ? ' · ' + visit.address : ''), hue(0)));
+  } else {
+    visible.forEach((route, index) => {
+      const stop = route.visits.find(v => v.kind === 'delivery');
+      if (stop) map.pin(stop.point, index + 1, route.vehicle, hue(index));
+    });
+  }
+  const removeLinks = visible.map((route, i) => map.path(outline(route), hue(i), true));
+  status.textContent = 'Loading street geometry…';
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+  let next = 0;
+  let complete = 0;
+  async function worker() {
+    while (!controller.signal.aborted && next < visible.length) {
+      const i = next++;
+      const route = visible[i];
+      let geometry = overviewCache.get(route);
+      if (!geometry) {
+        if (signal.aborted) continue;
+        try {
+          geometry = await fetchStreetGeometry(route, signal, false);
+        } catch {
+          continue;
+        }
+      }
+      if (controller.signal.aborted) return;
+      geometry.segments.forEach(segment => map.path(segment.points, hue(i), segment.estimated));
+      removeLinks[i]();
+      if (!geometry.segments.some(segment => segment.estimated)) {
+        overviewCache.set(route, geometry);
+        ++complete;
+      }
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(3, visible.length)}, worker));
+  if (controller.signal.aborted) return;
+  status.textContent = complete + '/' + visible.length + ' routes with street geometry from OSRM.' +
+    (complete < visible.length ? ' Dashed links indicate unavailable street geometry.' : '');
 }

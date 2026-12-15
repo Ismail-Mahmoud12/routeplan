@@ -1,7 +1,6 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const color = ['#2468d8', '#00836f', '#7446b4', '#a04c13', '#aa3864'];
 const state = {
   csrf: document.body.dataset.csrf, account: null, mode: 'planner',
   draft: null, assignments: [], activeRoute: 0, map: null, mapReady: null,
@@ -176,7 +175,7 @@ function drawKPIs() {
   };
   const cards = [
     ['Orders assigned', plan?.assigned ?? visits.length],
-    ['Total distance', distance(all.reduce((sum, route) => sum + route.meters, 0))],
+    ['Total distance', plan?.distance_km != null ? plan.distance_km.toFixed(2) + ' km' : distance(all.reduce((sum, route) => sum + route.meters, 0))],
     ['Estimated fuel cost', currency(all.reduce((sum, route) => sum + route.cost, 0))],
     ['Fleet utilization', (plan?.utilization ?? Math.round(utilization * 100)) + '%'],
     ['On time · urgent / normal', rate('urgent', urgent) + ' / ' + rate('normal', normal)],
@@ -236,12 +235,12 @@ function render() {
     const button = el('button', undefined, 'item route-choice');
     button.setAttribute('aria-pressed', String(index === state.activeRoute));
     const dot = el('i', undefined, 'vehicle-dot');
-    dot.style.background = color[index % color.length];
+    dot.style.background = colors[index % colors.length];
     const details = el('span');
     details.append(el('strong', route.vehicle), el('small',
       (route.driver || vehicleLabel(route.type)) + ' · ' + distance(route.meters) + ' · ' + route.minutes + ' min'));
     button.append(dot, details);
-    button.onclick = () => { state.activeRoute = index; render(); };
+    button.onclick = () => { state.overview = false; state.activeRoute = index; render(); };
     return button;
   }));
   if (!all.length) $('route-list').append(el('p', assigned
@@ -451,6 +450,10 @@ $('csv-import').onchange = event => {
 };
 
 function fitMap() {
+  if (state.overview) {
+    state.map?.fit(routes().flatMap(route => [route.depot, ...route.visits.map(v => v.point)]));
+    return;
+  }
   const route = selected();
   const points = route ? [route.depot, ...route.visits.map(visit => visit.point)]
     : state.mode === 'planner' ? [state.draft.depot, ...state.draft.orders.flatMap(order => [order.pickup, order.delivery])] : [];
@@ -467,6 +470,10 @@ async function initMap() {
     openOrder(null, point);
   });
   $('fit-map').onclick = fitMap;
+  $('overview-map').onclick = () => {
+    state.overview = !state.overview;
+    drawMap();
+  };
   $('pick-map').onclick = () => {
     state.mapPick = !state.mapPick;
     $('pick-map').setAttribute('aria-pressed', String(state.mapPick));
@@ -482,16 +489,28 @@ async function drawMap() {
   const route = selected();
   state.map.clear();
   $('turns').replaceChildren();
+  const toggle = $('overview-map');
+  toggle.hidden = isCourier() || routes().length < 2;
+  state.overview = !toggle.hidden && Boolean(state.overview);
+  toggle.setAttribute('aria-pressed', String(state.overview));
+  toggle.textContent = state.overview ? 'Selected route' : 'All routes';
+  if (state.overview) {
+    state.map.pin(state.draft.depot, 'D', 'Fleet depot', null, true);
+    fitMap();
+    state.geometryController = new AbortController();
+    await drawFleetPaths(state.map, routes(), null, 0, $('map-status'), state.geometryController);
+    return;
+  }
   if (!route) {
     if (state.mode === 'planner') {
       state.map.pin(state.draft.depot, 'D', 'Fleet depot', null, true);
-      state.draft.orders.forEach((order, index) => state.map.pin(order.delivery, index + 1, order.name, color[0]));
+      state.draft.orders.forEach((order, index) => state.map.pin(order.delivery, index + 1, order.name, colors[0]));
     }
     fitMap();
     $('map-status').textContent = 'Street paths appear after a route is planned.';
     return;
   }
-  const hue = color[state.activeRoute % color.length];
+  const hue = colors[state.activeRoute % colors.length];
   state.map.pin(route.depot, 'D', 'Fleet depot', null, true);
   route.visits.forEach((visit, index) => state.map.pin(visit.point, index + 1,
     visit.order + ' · ' + visit.kind + ' ' + scheduleTime(visit.time, route) + (visit.address ? ' · ' + visit.address : ''), hue));
@@ -517,7 +536,8 @@ async function drawMap() {
     ].filter(Boolean).join(' ');
   } catch (error) {
     if (epoch !== state.mapEpoch) return;
-    $('map-status').textContent = error.message;
+    state.map.path([route.depot, ...route.visits.map(v => v.point), route.depot], hue, true);
+    $('map-status').textContent = 'Street routing unavailable. Dashed links show the planned stops.';
   }
 }
 

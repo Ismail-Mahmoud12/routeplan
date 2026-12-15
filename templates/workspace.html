@@ -84,7 +84,7 @@
         <section id="draft-tools">
           <div class="row spread"><h2>Vehicles</h2><button id="add-vehicle">Add vehicle</button></div>
           <div id="fleet-list" class="item-list"></div>
-          <label>Fuel price (EGP/L)<input id="fuel-price" type="number" min="0" max="1000" step="0.1"></label>
+          <label>Fuel price (EGP/L)<input id="fuel-price" type="number" min="0" max="1000" step="any" required></label>
           <label>Time cost (EGP / vehicle-hour)<input id="hourly-cost" type="number" min="0" max="100000" step="0.01" value="60" required></label>
           <details class="depot-settings"><summary>Fleet depot</summary>
             <label>Address <span class="muted">(optional)</span><input id="depot-address" maxlength="180"></label>
@@ -106,7 +106,7 @@
       </aside>
       <div class="right-pane">
         <section class="surface map-panel">
-          <div class="panel-head"><h2>Egypt route map</h2><div class="row"><button id="pick-map">Add stop on map</button><button id="fit-map">Fit routes</button></div></div>
+          <div class="panel-head"><h2>Egypt route map</h2><div class="row"><button id="pick-map">Add stop on map</button><button id="overview-map" hidden aria-pressed="false">All routes</button><button id="fit-map">Fit routes</button></div></div>
           {% if tracking %}<div class="panel-head" id="tracking" hidden></div>{% endif %}
           <div id="egypt-map" aria-label="Egypt route map"{% if google_maps_key %} data-google-maps-key="{{ google_maps_key }}"{% endif %}></div>
           <div class="map-footer">
