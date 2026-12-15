@@ -22,11 +22,8 @@ function leafletWorkspaceMap(container, credit, onPick) {
         color:'#101923', weight:4, interactive:false, pane:'markerPane'}).addTo(map);
       if (focus) map.setView(point,16);
     },
-    movingPin(point, text, title, hue) {
-      const label = document.createElement('span');
-      label.textContent = text;
-      label.style.background = hue;
-      const icon = L.divIcon({html: label, className: 'sim-pin', iconSize: [30,30]});
+    movingPin(point, url, title) {
+      const icon = L.icon({iconUrl: url, iconSize: [52,39], iconAnchor: [23,22]});
       const marker = L.marker(point, {icon, title, zIndexOffset: 1000}).addTo(layer);
       return p => marker.setLatLng(p);
     },
@@ -114,11 +111,9 @@ function googleWorkspaceMap(container, key, onPick) {
               strokeColor:'#101923', strokeWeight:4, fillColor:'#c9fa45', fillOpacity:1}});
             if (focus) { map.setCenter(position(point)); map.setZoom(16); }
           },
-          movingPin(point, text, title, hue) {
+          movingPin(point, url, title) {
             const marker = new maps.Marker({map, title, position: position(point), zIndex: 1000,
-              label: {text: String(text), color: '#fff', fontWeight: '700', fontSize: '12px'},
-              icon: {path: maps.SymbolPath.CIRCLE, scale: 14, fillColor: hue, fillOpacity: 1,
-                strokeColor: '#fff', strokeWeight: 3}});
+              optimized: false, icon: {url, scaledSize: new maps.Size(52,39), anchor: new maps.Point(23,22)}});
             layers.push(marker);
             return p => marker.setPosition(position(p));
           },

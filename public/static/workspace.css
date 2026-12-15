@@ -279,7 +279,8 @@ button.clear-list:is(:hover, :focus-visible) {
 #sim-list button[aria-pressed=true] { border-color:var(--accent); background:#20271a; }
 #sim-list small, #sim-status, #sim-note, .sim-stats small { color:var(--muted); font-size:12px; font-weight:400; }
 #sim-list progress { height:6px; width:100%; accent-color:var(--accent); }
-.sim-pin span { display:grid; place-items:center; width:100%; height:100%; border:3px solid white; border-radius:50%; color:white; font-weight:750; box-shadow:0 2px 8px #0007; }
+#sim-list button > span { display:flex; align-items:center; gap:6px; }
+#sim-list button img { width:34px; height:26px; flex:none; }
 @media(max-width:850px) {
   .sim-grid {grid-template-columns:minmax(0,1fr)}
   #sim-list { max-height:210px; }

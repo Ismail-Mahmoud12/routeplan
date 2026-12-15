@@ -84,10 +84,10 @@ const openPlayback = (() => {
       const hue = colors[i%colors.length];
       const button = document.createElement('button');
       const name = document.createElement('span');
-      const dot = document.createElement('i');
-      dot.className = 'vehicle-dot';
-      dot.style.background = hue;
-      name.append(dot, (i+1) + ' · ' + route.vehicle);
+      const icon = document.createElement('img');
+      icon.src = vehicleIcon(route.type,hue);
+      icon.alt = route.type;
+      name.append(icon, (i+1) + ' · ' + route.vehicle);
       const label = document.createElement('small');
       const progress = document.createElement('progress');
       progress.max = route.visits.length/2;
@@ -97,7 +97,7 @@ const openPlayback = (() => {
       const geometry = cache.get(route);
       if (geometry) loaded++;
       const paths = points.slice(1).map((p,j) => track([points[j],p]));
-      return {button, label, progress, hue, route, points, geometry, paths};
+      return {button, label, progress, hue, route, points, geometry, paths, pin: vehicleIcon(route.type,hue,i+1)};
     });
     get('list').replaceChildren(...items.map(item=>item.button));
     get('note').textContent = 'Simulated positions only. No GPS updates or delivery confirmations are sent. ' +
@@ -139,7 +139,7 @@ const openPlayback = (() => {
         bounds.push(...points);
         item.removeLine = map.path(geometry?.line || points,hue,!geometry);
         if (focus===i) route.visits.forEach((v,j)=>map.pin(v.point,j+1,v.kind+' · '+v.order,hue));
-        item.move = map.movingPin(route.depot,i+1,route.vehicle,hue);
+        item.move = map.movingPin(route.depot,item.pin,route.vehicle);
       });
       if (map) {
         map.pin(routes[0].depot,'D','Depot',null,true);
@@ -232,3 +232,38 @@ const openPlayback = (() => {
     });
   };
 })();
+
+// Render once per route. Both map engines move the same local SVG.
+function vehicleIcon(type, hue, number) {
+  const shapes = {
+    motorcycle: 'M6 23H18L21 27H29L34 21H39L35 15H31V12H38L47 31L43 33L39 25L31 36H20L14 30H6Z M4 11H18V22H4Z',
+    van: 'M3 34V15Q3 10 8 10H33Q36 10 38 13L45 23L50 26V34Z',
+    pickup: 'M2 34V21H22V13H35L42 23L51 25V34Z',
+    truck: 'M2 34V6H32V34Z M34 34V14H44L52 25V34Z',
+    car: 'M3 34V25L10 22L17 14H33L42 23L51 26V34Z',
+  };
+  const details = {
+    motorcycle: '<path d="M7 15h8v3H7zM15 35l9-5h6" fill="white" stroke="white" stroke-width="2"/>',
+    van: '<path d="M29 14h6l6 9H29zM8 15h16v8H8z" fill="#dbf4ff"/><path d="M6 27h18" stroke="white" stroke-width="2"/>',
+    pickup: '<path d="M26 16h7l5 7H26z" fill="#dbf4ff"/><path d="M5 25h14" stroke="white" stroke-width="2"/>',
+    truck: '<path d="M37 17h5l5 8H37z" fill="#dbf4ff"/><path d="M8 12v12m8-12v12m8-12v12" stroke="white" opacity=".6" stroke-width="2"/>',
+    car: '<path d="M19 17h5v6H13zM27 17h5l6 6H27z" fill="#dbf4ff"/>',
+  };
+  const key = Object.hasOwn(shapes,type) ? type : 'car';
+  const wheels = key === 'truck' ? [10,23,43] : key === 'motorcycle' ? [12,45] : [12,41];
+  const radius = key === 'motorcycle' ? 8 : 6;
+  const body = '<path d="'+shapes[key]+'"/>';
+  const tires = wheels.map(x=>'<circle cx="'+x+'" cy="34" r="'+radius+'"/>').join('');
+  const hubs = wheels.map(x=>'<circle cx="'+x+'" cy="34" r="'+(radius-3)+'"/>').join('');
+  const badge = number ? `<rect x="38" y="0.9" width="25" height="18" rx="8" fill="#101923" stroke="white" stroke-width="1.8"/>
+    <text x="50.5" y="14" text-anchor="middle" font-family="Arial,sans-serif" font-size="${number>99?10:13}" font-weight="700" fill="white">${Number(number)}</text>` : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="52" height="39" viewBox="0 0 64 48" stroke-linejoin="round">
+    <g transform="translate(2 2)">
+      <ellipse cx="26" cy="40" rx="24" ry="4" fill="#101923" opacity=".18"/>
+      <g stroke="white" stroke-width="6" fill="white">${body}${tires}</g>
+      <g fill="${hue}" stroke="#101923" stroke-width="1.8">${body}</g>
+      ${details[key]}
+      <g fill="#101923">${tires}</g><g fill="white">${hubs}</g>
+    </g>${badge}</svg>`;
+  return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+}
