@@ -165,3 +165,29 @@ def tracking():
         url = 'https://' + os.environ['VERCEL_URL'] + '/gps/' + token
         return dict(url=url, qr=segno.make(url).svg_data_uri(scale=5))
     return result
+
+
+@app.get('/api/workspace/operations')
+@api()
+def fleet_channels():
+    """Read current assignments for the signed-in owner only, never accept route IDs."""
+    if g.account.role != 'company':
+        raise StoreError('Company access required.', 403)
+    db = store()
+    if db.mode != 'supabase':
+        raise StoreError('Tracking requires Supabase.', 409)
+    channels = []
+    offset = 0
+    while True:
+        rows = db.call('/rest/v1/assignments?select=id,payload,created_at&owner=eq.' +
+                       quote(g.account.id, safe='') + '&order=id.asc&limit=100&offset=' + str(offset),
+                       token=g.workspace_token)
+        for row in rows:
+            topic, key = channel('assignment:' + os.environ['VERCEL_URL'] + ':' + str(row['id']))
+            channels.append(dict(topic=topic, key=encode(key), route=row['payload'],
+                                 created=row['created_at']))
+        offset += len(rows)
+        if len(rows) < 100:
+            break
+    return dict(channels=channels, endpoint=os.environ['SUPABASE_URL'].rstrip('/').replace('https:', 'wss:'),
+                publishable=os.environ['SUPABASE_PUBLISHABLE_KEY'])

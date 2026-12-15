@@ -294,3 +294,16 @@ button.clear-list:is(:hover, :focus-visible) {
   .masthead:has(.hue-link) { display:flex; flex-wrap:wrap; height:auto; min-height:65px; gap:8px; padding-block:10px; }
   .masthead:has(.hue-link) .header-right { flex-wrap:wrap; }
 }
+@media(max-width:1100px){
+  .masthead:has(.masthead-nav:not([hidden])) {height:auto; min-height:var(--masthead-height); grid-template-columns:1fr auto; gap:4px; padding-block:8px}
+  .masthead-nav {grid-column:1/-1;grid-row:2;justify-self:center}
+  .masthead:has(.masthead-nav:not([hidden])) .header-right {grid-column:2;grid-row:1;gap:8px}
+}
+@media(max-width:520px){
+  .masthead-nav {gap:3px}
+  .masthead-nav a {font-size:12px;padding:6px 4px}
+  .masthead:has(.masthead-nav:not([hidden])) {display:flex;flex-wrap:wrap;justify-content:space-between}
+  .masthead-nav {order:3;margin:auto}
+}
+.campus-tag { text-align:center; line-height:21px; font-weight:800; background:#121416; color:#dff19c; border:2px solid; border-radius:6px; }
+.campus-tag::after { content:""; display:block; margin:auto; width:2px; height:20px; background:#121416; }

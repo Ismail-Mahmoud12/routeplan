@@ -67,7 +67,7 @@ const openPlayback = (() => {
 
   if (typeof module !== 'undefined' && module.exports) module.exports = {snapshot, track};
 
-  return function open(routes, ready, demo = null) {
+  function open(routes, ready, demo = null) {
     const dialog = document.getElementById('playback');
     if (dialog.open) return;
     const start = Math.min(...routes.map(r => r.starts_at));
@@ -244,6 +244,7 @@ const openPlayback = (() => {
       if (!controller.signal.aborted) get('status').textContent='Map unavailable. Timeline and vehicle progress still work.';
     });
   };
+  return Object.assign(open, {snapshot, track});
 })();
 
 // Render once per route. Both map engines move the same local SVG.

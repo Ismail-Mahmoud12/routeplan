@@ -66,6 +66,15 @@ class Trial(unittest.TestCase):
         company = access('company').json
         self.assertIn('owner=eq.owner',db.call.call_args.args[0])
         self.assertNotIn('url',company)
+        db.call.return_value[0]['created_at'] = '2026-12-15T07:00:00Z'
+        fleet = self.client.get('/api/workspace/operations?owner=other')
+        self.assertEqual(fleet.status_code, 200)
+        self.assertIn('owner=eq.owner&', db.call.call_args.args[0])
+        self.assertIn('no-store', fleet.headers['Cache-Control'])
+        channel = fleet.json['channels'][0]
+        self.assertEqual((channel['key'],channel['topic']), (company['key'],company['topic']))
+        db.account.return_value = Account('driver','driver@example.org','courier','Demo')
+        self.assertEqual(self.client.get('/api/workspace/operations').status_code,403)
         self.assertEqual(self.client.post(driver['url'],json={'timestamp':time.time(),'lat':30,'lon':31}).status_code,200)
         topic, payload = send.call_args.args
         self.assertEqual(topic, company['topic'])

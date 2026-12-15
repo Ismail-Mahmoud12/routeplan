@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operations Control Center · Routeplan</title>
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<link rel="stylesheet" href="/static/workspace.css">
+<link rel="stylesheet" href="/static/operations.css">
+{% for file in ['vendor/leaflet','basemap','workspace-map','workspace-editors','playback','fleet-feed','operations'] %}
+<script defer src="/static/{{ file }}.js"></script>
+{% endfor %}
+</head>
+<body data-osrm="{{ osrm }}" data-source="{{ 'demo' if demo else 'live' if live else 'plan' }}">
+<header class="masthead">
+  {% include "workspace-nav.html" %}
+  <div class="header-right"><a href="/hue{{ '' if demo else '/operations' }}">{{ 'HUE Challenge' if demo else 'Try HUE simulation' }}</a></div>
+</header>
+<main class="ops">
+  <div class="row spread">
+    <div><small class="mode">{{ 'HUE LOGISTICS CHALLENGE  /  SIMULATION' if demo else 'DISPATCH  /  EGYPT' }}</small>
+    <h1>Operations Control Center</h1></div>
+    <div class="row"><strong id="time"></strong>
+    {% if demo %}<button id="toggle" class="primary">Pause</button><button id="restart">Restart</button><button id="loss" aria-pressed="false">Simulate van GPS loss</button>
+    {% else %}<button id="refresh">Refresh</button>{% endif %}</div>
+  </div>
+  <p role="status" id="connection">Loading fleet…</p>
+  <div id="board" hidden>
+    <section class="totals">
+      {% for label in ['Routes', 'GPS online', 'Confirmed deliveries', 'Urgent confirmed', 'Needs attention'] %}
+      <div><small>{{ label }}</small><strong id="stat{{ loop.index0 }}"></strong></div>
+      {% endfor %}
+    </section>
+    <div class="layout">
+      <section class="surface">
+        <div class="panel-head"><h2 id="view">Fleet overview</h2><button id="all">Fit all routes</button></div>
+        <div id="ops-map" {% if google_maps_key %}data-google-maps-key="{{ google_maps_key }}"{% endif %}></div>
+        <div class="map-footer"><span id="roads"></span><span class="map-credit" id="credit"></span></div>
+        {% if demo %}<input id="scrub" type="range" min="480" max="638" step="any" aria-label="Simulation time">{% endif %}
+      </section>
+      <section class="surface drivers">
+        <div class="panel-head"><h2>Route status</h2><select id="filter" aria-label="Filter routes"><option value="all">All routes</option><option value="attention">Needs attention</option><option value="pending">In progress</option><option value="done">Completed</option></select></div>
+        <input type="search" id="search" placeholder="Search driver, vehicle or order" aria-label="Search routes">
+        <div id="roster"></div>
+      </section>
+    </div>
+    <section class="surface events"><div class="panel-head"><h2>Dispatch alerts</h2><small>Egypt local time</small></div><div id="alerts"></div></section>
+  </div>
+</main>
+</body>
+</html>

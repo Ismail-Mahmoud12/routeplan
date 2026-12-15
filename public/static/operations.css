@@ -1,0 +1,29 @@
+.ops {padding:24px 0; max-width:1450px}
+.mode,#time {color:var(--accent);letter-spacing:.07em}
+.ops h1 {font-size:clamp(25px,3vw,36px);letter-spacing:-.055em;margin-top:5px}
+.ops h2 {font-size:16px;letter-spacing:-.025em}
+.ops small,#connection,.ops button span {color:var(--muted);font-size:13px}
+.ops .mode {color:var(--accent);font-size:11px;font-weight:700}
+#connection {margin:9px 0 15px;line-height:1.6}
+.totals,.layout {display:grid;gap:12px;margin-bottom:12px;grid-template-columns:repeat(5,1fr)}
+.totals div,.surface {border:1px solid #3a4032;border-radius:14px;background:var(--surface);overflow:hidden;min-width:0}
+.totals div {padding:16px}
+.totals strong {display:block;font-size:clamp(21px,2.2vw,32px);letter-spacing:-.045em;margin-top:5px}
+#stat2,.ops .good {color:var(--accent)}
+.ops .warn {color:#ffc483}
+.layout {grid-template-columns: minmax(0,1fr) clamp(340px,30%,430px)}
+#ops-map {height:clamp(350px,47vh,600px);background:#e7edf1}
+#scrub {width:calc(100% - 32px);margin:4px 16px 12px;accent-color:var(--accent);padding:0;height:18px}
+.drivers select {width:auto;font-size:12px}
+#search {width:calc(100% - 24px);margin:0 12px 10px}
+#roster,#alerts {overflow:auto;max-height:clamp(310px,40vh,535px);padding:0 12px 8px}
+#roster button,#alerts button {display:grid;gap:6px;text-align:left;width:100%;padding:12px;margin-bottom:7px;background:var(--field);overflow-wrap:anywhere;white-space:normal}
+#roster button {border-left:4px solid var(--hue)}
+#roster button[aria-pressed=true],#roster button:hover,#alerts button:hover {background:#20251c;border-color:var(--accent)}
+#roster progress {height:5px;width:100%;accent-color:var(--accent)}
+#roster span,#alerts span {font-weight:400}
+.ops p {padding:6px 0;color:var(--muted)}
+#alerts {max-height:240px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.totals{grid-template-columns:repeat(3,1fr);gap:6px}.totals div{padding:10px}.totals small{font-size:11px}#ops-map{height:310px}.ops{width:94%}}
+.ops .campus-tag span {color:var(--accent)}
+#loss[aria-pressed=true] {color:#ffc483;border-color:#ffc483}

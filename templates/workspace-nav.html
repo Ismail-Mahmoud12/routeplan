@@ -2,9 +2,10 @@
   <a class="brand" href="/"><span>R</span>Routeplan</a>
   <span class="subbrand">Fleet dispatch</span>
 </div>
-{% if page in ('workspace', 'comparison') %}
+{% if page in ('workspace', 'comparison', 'operations') %}
 <nav class="masthead-nav" id="compare-nav" aria-label="Workspace navigation"{% if page == 'workspace' %} hidden{% endif %}>
   <a href="{{ url_for('workspace.workspace_page') }}"{% if page == 'workspace' %} aria-current="page"{% endif %}>Workspace</a>
   <a href="{{ url_for('workspace.comparison_page') }}"{% if page == 'comparison' %} aria-current="page"{% endif %}>Compare Plans</a>
+  <a href="/workspace/operations"{% if page == 'operations' %} aria-current="page"{% endif %}>Operations</a>
 </nav>
 {% endif %}
