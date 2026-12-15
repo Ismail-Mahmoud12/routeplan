@@ -65,6 +65,7 @@ const fleetType = type => vehicleForm.elements.type.querySelector('[value="' + t
 const depot = () => ['comparison-lat', 'comparison-lng'].map(id => byId(id).valueAsNumber);
 
 function showDraft() {
+  renderClearButtons(draft, 'comparison', () => busy, draftChanged);
   for (const [key, empty] of [['fleet', 'Add a vehicle manually or import a fleet CSV.'],
     ['orders', 'Add an order manually or import an orders CSV.']]) {
     const list = byId('comparison-' + key + '-list');
@@ -216,7 +217,7 @@ async function comparisonRequest(url, payload) {
 function setBusy(value) {
   busy = value;
   byId('compare-form').querySelector('.depot-settings').inert = value;
-  for (const id of ['use-workspace', 'run-compare', 'comparison-add-vehicle', 'comparison-add-order',
+  for (const id of ['use-workspace', 'clear-fleet', 'clear-orders', 'run-compare', 'comparison-add-vehicle', 'comparison-add-order',
     'comparison-upload-fleet', 'comparison-upload-orders', 'fleet-import-button']) {
     byId(id).disabled = value;
   }

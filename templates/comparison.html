@@ -29,7 +29,7 @@
   <form id="compare-form" class="surface comparison-inputs">
     <div class="comparison-draft">
       <section aria-labelledby="comparison-fleet-heading">
-        <div class="row spread"><h2 id="comparison-fleet-heading">Vehicles</h2><button type="button" id="comparison-add-vehicle">Add vehicle</button></div>
+        <div class="row spread"><h2 id="comparison-fleet-heading">Vehicles</h2><div class="row"><button type="button" class="clear-list" id="clear-fleet" aria-label="Delete all vehicles" hidden>Delete all</button><button type="button" id="comparison-add-vehicle">Add vehicle</button></div></div>
         <div class="row file-actions">
           <button type="button" id="comparison-upload-fleet">Import Fleet CSV</button>
           <input id="comparison-fleet" type="file" accept=".csv,text/csv" hidden>
@@ -38,7 +38,7 @@
         <div id="comparison-fleet-list" class="item-list"></div>
       </section>
       <section aria-labelledby="comparison-orders-heading">
-        <div class="row spread"><h2 id="comparison-orders-heading">Orders</h2><button type="button" id="comparison-add-order">Add order</button></div>
+        <div class="row spread"><h2 id="comparison-orders-heading">Orders</h2><div class="row"><button type="button" class="clear-list" id="clear-orders" aria-label="Delete all orders" hidden>Delete all</button><button type="button" id="comparison-add-order">Add order</button></div></div>
         <div class="row file-actions">
           <button type="button" id="comparison-upload-orders">Import Orders CSV</button>
           <input id="comparison-orders" type="file" accept=".csv,text/csv" hidden>

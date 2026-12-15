@@ -59,7 +59,7 @@ function message(id, text = '', error = false) {
 async function task(action, label, after = '', progress = 'workspace-status') {
   if (state.busy) return;
   state.busy = true;
-  for (const id of ['dispatch','save-draft','refresh-routes','add-order','add-vehicle',
+  for (const id of ['dispatch','save-draft','refresh-routes','clear-fleet','clear-orders','add-order','add-vehicle',
     'assigned-tab','independent-tab','pick-map','csv-import']) $(id).disabled = true;
   message(progress, label);
   try {
@@ -73,7 +73,7 @@ async function task(action, label, after = '', progress = 'workspace-status') {
       : error.message, true);
   } finally {
     state.busy = false;
-    for (const id of ['dispatch','save-draft','refresh-routes','add-order','add-vehicle',
+    for (const id of ['dispatch','save-draft','refresh-routes','clear-fleet','clear-orders','add-order','add-vehicle',
       'assigned-tab','independent-tab','pick-map','csv-import']) $(id).disabled = false;
   }
 }
@@ -207,6 +207,7 @@ function editableItem(title, description, edit, remove) {
 }
 
 function renderDraft() {
+  renderClearButtons(state.draft, 'workspace draft', () => state.busy || state.mode !== 'planner', changed);
   const fleet = state.draft.fleet;
   const orders = state.draft.orders;
   $('add-vehicle').hidden = isCourier() && fleet.length > 0;

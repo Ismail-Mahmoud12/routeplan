@@ -74,3 +74,18 @@ function showExclusions(plan) {
     return item;
   }));
 }
+
+function renderClearButtons(draft, scope, blocked, onChange) {
+  for (const [key, noun] of [['fleet', 'vehicle'], ['orders', 'order']]) {
+    const button = document.getElementById('clear-' + key);
+    button.hidden = !draft[key].length;
+    button.onclick = () => {
+      const count = draft[key].length;
+      if (!count || blocked()) return;
+      const items = count + ' ' + noun + (count === 1 ? '' : 's');
+      if (!window.confirm('Delete all ' + items + ' from this ' + scope + '?')) return;
+      draft[key] = [];
+      onChange();
+    };
+  }
+}
