@@ -226,6 +226,10 @@ function render() {
   if (!assigned) renderDraft();
   drawKPIs();
   const all = routes();
+  $('simulate').hidden = assigned || !all.length;
+  $('simulate').onclick = () => {
+    if (!assigned && !state.busy && all.length) openPlayback(all, state.mapReady);
+  };
   $('route-list').replaceChildren(...all.map((route, index) => {
     const button = el('button', undefined, 'item route-choice');
     button.setAttribute('aria-pressed', String(index === state.activeRoute));

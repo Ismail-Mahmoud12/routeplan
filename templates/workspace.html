@@ -14,6 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js" defer></script>
   <script src="/static/basemap.js" defer></script>
   <script src="/static/workspace-map.js" defer></script>
+  <script src="/static/playback.js" defer></script>
   {% endif %}
   <script src="/static/workspace-editors.js" defer></script>
   {% if tracking and page == "workspace" %}<script src="/static/tracking.js" defer></script>{% endif %}
@@ -110,7 +111,7 @@
       </aside>
       <div class="right-pane">
         <section class="surface map-panel">
-          <div class="panel-head"><h2>Egypt route map</h2><div class="row"><button id="pick-map">Add stop on map</button><button id="overview-map" hidden aria-pressed="false">All routes</button><button id="fit-map">Fit routes</button></div></div>
+          <div class="panel-head"><h2>Egypt route map</h2><div class="row"><button class="primary" id="simulate" hidden>▶ Simulate dispatch</button><button id="pick-map">Add stop on map</button><button id="overview-map" hidden aria-pressed="false">All routes</button><button id="fit-map">Fit routes</button></div></div>
           {% if tracking %}<div class="panel-head" id="tracking" hidden></div>{% endif %}
           <div id="egypt-map" aria-label="Egypt route map"{% if google_maps_key %} data-google-maps-key="{{ google_maps_key }}"{% endif %}></div>
           <div class="map-footer">
@@ -129,5 +130,38 @@
     </div>
   </section>
 </main>
+{% if page == "workspace" %}
+<dialog id="playback" aria-labelledby="sim-heading">
+  <div class="panel-head">
+    <div><small class="sim-tag">SIMULATION ONLY</small><h2 id="sim-heading">Fleet playback</h2></div>
+    <button id="sim-close">Exit simulation</button>
+  </div>
+  <div class="sim-stats">
+    <div><small>Plan clock</small><strong id="sim-clock"></strong></div>
+    <div><small>Active vehicles</small><strong id="sim-active"></strong></div>
+    <div><small>Picked up</small><strong id="sim-pickups"></strong></div>
+    <div><small>Delivered</small><strong id="sim-drops"></strong></div>
+  </div>
+  <div class="sim-grid">
+    <div class="sim-stage">
+      <div id="sim-map" aria-label="Simulated fleet positions"></div>
+      <div class="map-footer"><span id="sim-status"></span><span id="sim-credit" class="map-credit"></span></div>
+      <input id="sim-time" aria-label="Simulation timeline" type="range" step="any">
+      <div class="row spread">
+        <div class="row"><button class="primary" id="sim-play">Play</button><button id="sim-reset">Reset</button>
+          <button id="sim-next">Next delivery</button></div>
+        <select id="sim-speed" aria-label="Playback speed">
+          <option value="demo">Full plan in 60s</option><option value="1">1×</option><option value="10">10×</option>
+          <option value="100">100×</option><option value="500">500×</option><option value="2000">2000×</option>
+        </select>
+      </div>
+    </div>
+    <aside><div class="row spread"><h3>Vehicle progress</h3><button id="sim-all">All routes</button></div>
+      <div id="sim-list"></div>
+    </aside>
+  </div>
+  <p class="muted" id="sim-note"></p>
+</dialog>
+{% endif %}
 {% include "workspace-editors.html" %}
 </body></html>

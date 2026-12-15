@@ -204,6 +204,10 @@ def evaluate_sequences(workspace, problem, sequences, partial=False, *, baseline
         if start < 0 or (limit and end - start > limit):
             return None
         route = dispatch_route(workspace, problem, vehicle, visits[::-1], meters, start, end)
+        if not partial:
+            # Preserve the travel/wait split even if OSRM changes before playback.
+            path = [0, *nodes, 0]
+            route["leg_minutes"] = [problem.duration[lookup[a]][lookup[b]] for a,b in zip(path, path[1:])]
         route["fleet_index"] = k
         routes.append(route)
     if not partial and not baseline and any(o["priority"] == "urgent" and i not in assigned for i,o in enumerate(orders)):

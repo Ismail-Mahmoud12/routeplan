@@ -154,3 +154,12 @@ class CostTests(unittest.TestCase):
         w["fleet"][0]["max_weight_kg"] = 60
         with self.assertRaisesRegex(NoFeasiblePlan, "85 kg.*60 kg.*Add a vehicle"):
             solve_dispatch(w, False)
+
+    def test_playback_leg_times_include_depot_return_and_exclude_service(self):
+        w = scenario()
+        w["orders"][0].update(pickup_end=30, delivery_start=100)
+        p = prepare_dispatch(w, False)
+        p.duration = [[0, 10], [15, 0]]
+        route = solve_dispatch(w, problem=p)["routes"][0]
+        self.assertEqual(route["leg_minutes"], [0, 10, 15])
+        self.assertEqual(route["minutes"] - sum(route["leg_minutes"]) - 10, 55)

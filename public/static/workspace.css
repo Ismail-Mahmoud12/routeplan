@@ -259,3 +259,32 @@ button.clear-list:is(:hover, :focus-visible) {
 #route-reasons select { width: 100%; min-width: 0; }
 #reason-facts section { border-top: 1px solid var(--line); padding-top: 10px; }
 #reason-facts p { margin-top: 4px; font-size: 14px; line-height: 1.45; }
+
+#playback { width: min(1180px, 97vw); max-height: 95dvh; padding: clamp(12px,2vw,22px); border-color: #596343; font-variant-numeric: tabular-nums; }
+#playback::backdrop { background: #020403db; backdrop-filter: blur(7px); }
+.sim-tag { color: var(--accent); font-weight: 750; letter-spacing: .14em; font-size: 10px; }
+#sim-heading { font-size: 23px; letter-spacing: -.04em; }
+.sim-stats, .sim-grid { display: grid; gap: 12px; margin: 15px 0; }
+.sim-stats { grid-template-columns: 1.45fr repeat(3,1fr); }
+.sim-stats div { background: var(--field); padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); }
+.sim-stats strong { display:block; font-size:clamp(14px,1.6vw,21px); margin-top: 4px; }
+#sim-clock { color: var(--accent); }
+.sim-grid { grid-template-columns: minmax(0,1fr) 275px; gap: 18px; }
+#sim-map { height: clamp(260px,46dvh,560px); background: #e9eef2; border-radius: 10px; isolation:isolate; }
+#sim-time { accent-color: var(--accent); padding: 0; cursor:pointer; height:24px; margin-bottom:8px; width:100%; }
+#sim-play { min-width: 84px; }
+#sim-speed { width:auto; }
+#sim-list { overflow:auto; max-height: 52dvh; display:grid; gap: 7px; margin-top:9px; }
+#sim-list button { display:grid; text-align:left; gap:6px; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+#sim-list button[aria-pressed=true] { border-color:var(--accent); background:#20271a; }
+#sim-list small, #sim-status, #sim-note, .sim-stats small { color:var(--muted); font-size:12px; font-weight:400; }
+#sim-list progress { height:6px; width:100%; accent-color:var(--accent); }
+.sim-pin span { display:grid; place-items:center; width:100%; height:100%; border:3px solid white; border-radius:50%; color:white; font-weight:750; box-shadow:0 2px 8px #0007; }
+@media(max-width:850px) {
+  .sim-grid {grid-template-columns:minmax(0,1fr)}
+  #sim-list { max-height:210px; }
+  #sim-map {height:34dvh;min-height:215px}
+  .sim-stats {grid-template-columns:1.4fr 1fr;gap:6px}
+  .sim-stats div {padding:7px}
+  #playback button {font-size:12px;padding:8px}
+}
