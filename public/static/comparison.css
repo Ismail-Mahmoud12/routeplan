@@ -27,6 +27,16 @@
 .comparison-chart-row.selected .comparison-chart-bar { background: var(--accent); }
 .comparison-summary #comparison-winner { font-size: 15px; font-weight: 700; }
 .comparison-summary #comparison-savings { margin-top: 4px; }
+.optimality-card { padding: 15px; margin-block: 18px; border-color: #596746; }
+.comparison-eyebrow { color: var(--accent); font: 700 11px ui-monospace,monospace; letter-spacing: .1em; text-transform: uppercase; }
+.optimality-head h2 { margin-top: 4px; }
+#optimality-badge { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; }
+.optimality-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 15px; }
+.optimality-grid > div { border-top: 1px solid var(--line); padding-top: 11px; }
+.optimality-grid strong { display: block; font-size: 22px; margin-top: 5px; }
+.optimality-grid span { color: var(--muted); font-size: 12px; }
+.optimality-grid p { margin-top: 5px; font-size: 12px; }
+@media(max-width:600px){.optimality-grid{grid-template-columns:1fr}.optimality-head{align-items:flex-start;gap:10px}}
 .comparison-methodology { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 12px; }
 .comparison-methodology dl { margin: 8px 0 0; }
 .comparison-methodology dt { font-weight: 650; }

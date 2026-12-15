@@ -167,9 +167,16 @@ def compare_dispatch(workspace, use_roads=True, saved=None):
         plan["urgent_served"] = sum(workspace["orders"][i]["priority"] == "urgent" for i in served)
         plan["total_minutes"] = sum(route["minutes"] for route in plan["routes"])
         plan["same_orders_as_manual"] = served == manual_orders
+    ortools = plans.get("ortools", {})
+    if ortools.get("error"):
+        optimality = {"status": "unavailable", "label": "No feasible OR-Tools plan", "gap": None}
+    elif ortools.get("optimal"):
+        optimality = {"status": "certified", "label": "Globally optimal for this small instance", "gap": 0, "method": "Exhaustive enumeration"}
+    else:
+        optimality = {"status": "best_found", "label": "Best feasible solution found within the time budget", "gap": None, "method": "Guided Local Search with constraint verification"}
     return {
         "reused": bool(previous), "legacy": legacy,
         "plans": plans, "ranking": ({"winners": [], "reason": "legacy"} if legacy else rank_plans(plans)),
         "routing_source": plans["manual"]["routing_source"],
-        "order_count": total, "urgent_count": urgent, "vehicle_count": len(workspace["fleet"]),
+        "order_count": total, "urgent_count": urgent, "vehicle_count": len(workspace["fleet"]), "optimality": optimality,
     }

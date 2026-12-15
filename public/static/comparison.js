@@ -375,6 +375,7 @@ function selectMethod(key) {
   showExclusions(plan);
   renderCharts();
   renderSummary();
+  renderOptimality();
   drawMap();
 }
 
@@ -441,6 +442,17 @@ function renderSummary() {
     return format(Math.abs(delta)) + (delta < 0 ? ' less' : delta > 0 ? ' more' : ' difference');
   });
   savings.textContent = methods[method] + ' vs. Manual Baseline · ' + changes.join(' · ') + '.';
+}
+
+function renderOptimality() {
+  const info = result?.optimality;
+  if (!info) return;
+  const certified = info.status === 'certified';
+  byId('optimality-badge').textContent = certified ? 'CERTIFIED' : info.status === 'best_found' ? 'TIME-BOUNDED' : 'UNAVAILABLE';
+  byId('optimality-status').textContent = info.label;
+  byId('optimality-method').textContent = info.method || 'The selected instance could not be solved.';
+  byId('optimality-gap').textContent = info.gap == null ? 'Not certified' : number.format(info.gap) + '%';
+  byId('optimality-note').textContent = certified ? 'Every feasible assignment was enumerated for this small instance.' : info.status === 'best_found' ? 'A global optimum cannot be proven for this large instance within a practical demo time.' : 'Review the solver exclusions before comparing results.';
 }
 
 async function drawMap() {
