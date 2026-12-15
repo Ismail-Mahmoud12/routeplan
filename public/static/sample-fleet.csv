@@ -1,3 +1,3 @@
-type,name,capacity,max_weight_kg,consumption,driver_name,driver_email
-van,Van 01,55,500,10,Van Test Driver 01,van-01@example.com
-pickup,Pickup 01,90,850,14,Pickup Test Driver 01,pickup-01@example.com
+type,name,capacity,max_weight_kg,consumption,driver_name,driver_email,fixed_cost
+van,Van 01,55,500,10,Van Test Driver 01,van-01@example.com,0
+pickup,Pickup 01,90,850,14,Pickup Test Driver 01,pickup-01@example.com,0

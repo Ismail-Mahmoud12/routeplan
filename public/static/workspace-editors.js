@@ -62,3 +62,15 @@ function bindEgyptAddressSearch(button, address, list, select, isCurrent = () =>
   };
   address.addEventListener('input', () => { list.hidden = true; });
 }
+
+function showExclusions(plan) {
+  const box = document.getElementById('exclusions');
+  const rows = plan?.exclusions ?? (plan?.unassigned || []).map(order => ({order, reason: 'Saved without diagnostics.'}));
+  box.hidden = !rows.length;
+  box.querySelector('summary').textContent = rows.length + ' unassigned · Review reasons';
+  box.querySelector('ul').replaceChildren(...rows.map(row => {
+    const item = document.createElement('li');
+    item.textContent = row.order + ' — ' + row.reason;
+    return item;
+  }));
+}

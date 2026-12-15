@@ -57,6 +57,7 @@
         <label>Depot longitude<input id="comparison-lng" type="number" min="-180" max="180" step="any" value="31.2395" required></label>
         <label>Fuel price (EGP/L)<input id="comparison-fuel" type="number" min="0" max="1000" step="any" value="15" required></label>
         <label>Time cost (EGP / vehicle-hour)<input id="comparison-hourly" type="number" min="0" max="100000" step="0.01" value="60" required></label>
+        <label>Max shift (minutes, 0 = off)<input id="shift-limit" type="number" min="0" max="10080" step="1" value="0" required></label>
       </div>
     </details>
     <div class="row comparison-run"><button type="button" id="use-workspace" hidden>Compare saved plan</button><button class="primary" id="run-compare">Run comparison</button></div>
@@ -72,6 +73,9 @@
       <p id="comparison-source" class="muted"></p>
     </div>
     <div id="comparison-kpis" class="kpis"></div>
+    <details id="exclusions" class="status" hidden><summary></summary>
+      <ul style="max-height: 12rem; overflow: auto"></ul>
+    </details>
     <section class="surface map-panel comparison-map-panel">
       <div class="panel-head"><div><h2 id="comparison-map-title">Routes</h2><p id="comparison-map-insight" class="muted"></p></div>
         <label class="comparison-vehicle">Route view<select id="comparison-vehicle"></select></label>
@@ -95,8 +99,11 @@
         <dl>
           <dt>Manual Baseline</dt><dd>Processes orders in CSV or workspace order. Each goes to the first vehicle that can complete both stops.</dd>
           <dt>Nearest Feasible</dt><dd>The next available vehicle takes the closest feasible pickup on its earliest feasible service day. Urgent orders break distance ties.</dd>
-          <dt>OR-Tools</dt><dd>Requires all urgent orders, then prioritizes coverage and minimizes estimated fuel plus fleet time cost. Up to four orders with one vehicle use exhaustive search.</dd>
-          <dt>Ranking</dt><dd>More urgent orders on time, then more orders on time. With identical served orders, lower fuel plus time cost wins, followed by distance and total fleet time.</dd>
+          <dt>OR-Tools</dt><dd>Requires all urgent orders, then prioritizes coverage and minimizes estimated operating cost. Up to four orders with one vehicle use exhaustive search.</dd>
+          <dt>Ranking</dt><dd>More urgent orders on time, then more orders on time. With identical served orders, lower operating cost wins, followed by distance and total fleet time.</dd>
+          <dt>Operating cost</dt><dd>Fuel, fleet hours and one fixed charge per used vehicle. Cost per planned order divides this total by assigned orders. Coverage is the share of all orders assigned on time.</dd>
+          <dt>Shift limit</dt><dd>One route per driver, including service, waiting and return to depot. Zero disables the limit.</dd>
+          <dt>Reference test</dt><dd>TSPLIB gr17 · single vehicle, 16 deliveries. Routeplan matched the exact tour length of 2,085 in a separate distance-only test. This does not establish optimality for this dispatch.</dd>
           <dt>Fleet time</dt><dd>Sum of each used vehicle’s time between departure and return, including service and waiting.</dd>
         </dl>
       </details>

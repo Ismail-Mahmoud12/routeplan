@@ -11,6 +11,7 @@
   <div class="field-grid">
     <label>Parcel capacity<input name="capacity" type="number" min="1" step="1" required></label>
     <label>Payload limit (kg)<input name="max_weight_kg" type="number" min=".001" step="any" required></label>
+    <label>Fixed cost per used vehicle (EGP)<input name="fixed_cost" type="number" min="0" max="1000000" step="0.01" value="0" required></label>
     <label>Consumption (L/100 km)<input name="consumption" type="number" min=".1" max="200" step="any" required></label>
   </div>
   <div id="driver-fields" class="field-grid"><label>Driver name<input name="driver_name" maxlength="180"></label><label>Driver email<input name="driver_email" type="email"></label></div>

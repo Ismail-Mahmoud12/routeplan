@@ -130,7 +130,7 @@ class WorkspaceTests(unittest.TestCase):
     def test_pickup_precedes_delivery_and_capacity_is_respected(self):
         data = sample()
         data["fleet"] += [{**data["fleet"][0], "type": "motorcycle", "capacity": 4, "max_weight_kg": 8,
-                          "consumption": 3, "name": "Bike"}]
+                          "consumption": 3, "name": "Bike", "driver_email": "bike@example.com"}]
         plan = solve_dispatch(data, use_roads=False)
         self.assertGreaterEqual(plan["assigned"], 1)
         self.assertEqual(plan["on_time"]["urgent"], 100)
@@ -147,3 +147,22 @@ class WorkspaceTests(unittest.TestCase):
                     parcels -= stop["parcels"]
                 self.assertLessEqual(parcels, route["capacity"])
             self.assertEqual(parcels, 0)
+
+    def test_driver_conflict_and_shift_failure_preserve_assignments(self):
+        company, headers = self.signup("company", "ops@example.com")
+        courier, _ = self.signup("courier", "driver@example.com")
+        data = sample()
+        data["fleet"][0]["fixed_cost"] = 120
+        url = "/api/workspace/dispatch"
+        first = company.post(url, json=data, headers=headers).json
+        self.assertEqual(first["plan"]["fixed_cost"], 120)
+        before = courier.get("/api/workspace").json["assignments"]
+        duplicate = dict(data["fleet"][0], name="Other", driver_email="DRIVER@example.com")
+        conflict = dict(data, fleet=data["fleet"]+[duplicate])
+        for endpoint, payload in [(url, conflict), ("/api/workspace/compare", dict(conflict, source="draft")),
+                                  (url, dict(data, max_shift_minutes=1))]:
+            failed = company.post(endpoint, json=payload, headers=headers)
+            self.assertEqual(failed.status_code, 400)
+            self.assertIn("shift" if payload["max_shift_minutes"] == 1 else "different drivers", failed.json["error"])
+        self.assertEqual(company.get("/api/workspace").json["workspace"], first["workspace"])
+        self.assertEqual(courier.get("/api/workspace").json["assignments"], before)

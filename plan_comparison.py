@@ -7,11 +7,9 @@ from road_network import RoadNetworkError
 
 from fleet_solver import (
     NoFeasiblePlan,
-    dispatch_route,
-    dispatch_visit,
+    evaluate_sequences,
     prepare_dispatch,
     solve_dispatch,
-    summarize_dispatch,
 )
 
 
@@ -34,13 +32,31 @@ def greedy_dispatch(workspace, problem, nearest=False):
     previous = [0] * len(fleet)
     available = [0] * len(fleet)
     remaining = dict.fromkeys(range(len(orders)))
-    assigned = set()
+    # A delayed departure can absorb waiting. Track the latest possible
+    # departure and travel + service time along the prefix in constant time.
+    latest = [problem.events[0].closes] * len(fleet)
+    work = [0] * len(fleet)
+    limit = workspace.get("max_shift_minutes")
 
-    def assign(vehicle_index, order_index, times):
-        schedules[vehicle_index].append((order_index, times))
-        previous[vehicle_index] = 2 * order_index + 2
-        available[vehicle_index] = times[1] + 5
-        assigned.add(order_index)
+    def candidate(k, i):
+        times = offer(problem, fleet[k], i, previous[k], available[k])
+        if times is None:
+            return None
+        pickup, drop = problem.events[2*i+1:2*i+3]
+        a, b = problem.lookup[2*i+1:2*i+3]
+        at_pickup = work[k] + problem.duration[problem.lookup[previous[k]]][a]
+        at_drop = at_pickup + 5 + problem.duration[a][b]
+        last = min(latest[k], pickup.closes - at_pickup, drop.closes - at_drop)
+        departure = min(last, times[1] - at_drop)
+        if limit and times[1] + 5 + problem.duration[b][0] - departure > limit:
+            return None
+        return times[0], times[1], last, at_drop + 5
+
+    def assign(k, i, times):
+        schedules[k].extend((2*i+1, 2*i+2))
+        previous[k] = 2*i+2
+        available[k] = times[1] + 5
+        latest[k], work[k] = times[2:]
 
     if nearest:
         active = set(range(len(fleet)))
@@ -49,7 +65,7 @@ def greedy_dispatch(workspace, problem, nearest=False):
             origin = problem.lookup[previous[k]]
             options = []
             for i in remaining:
-                times = offer(problem, fleet[k], i, previous[k], available[k])
+                times = candidate(k, i)
                 if times is not None:
                     meters = problem.distance[origin][problem.lookup[2 * i + 1]]
                     options.append((times[0] // 1440, meters, orders[i]["priority"] != "urgent", times[1], i, times))
@@ -62,27 +78,13 @@ def greedy_dispatch(workspace, problem, nearest=False):
     else:
         for i in remaining:
             for k, vehicle in enumerate(fleet):
-                times = offer(problem, vehicle, i, previous[k], available[k])
+                times = candidate(k, i)
                 if times is not None:
                     assign(k, i, times)
                     break
 
-    routes = []
-    for k, schedule in enumerate(schedules):
-        if not schedule:
-            continue
-        visits = []
-        nodes = [problem.lookup[0]]
-        for i, times in schedule:
-            for node, time in zip((2 * i + 1, 2 * i + 2), times):
-                visits.append(dispatch_visit(problem.events[node], orders[i], time))
-                nodes.append(problem.lookup[node])
-        nodes.append(problem.lookup[0])
-        meters = sum(problem.distance[a][b] for a, b in zip(nodes, nodes[1:]))
-        starts_at = visits[0]["time"] - problem.duration[nodes[0]][nodes[1]]
-        ends_at = visits[-1]["time"] + 5 + problem.duration[nodes[-2]][nodes[-1]]
-        routes.append(dispatch_route(workspace, problem, fleet[k], visits, meters, starts_at, ends_at))
-    return summarize_dispatch(fleet, orders, routes, assigned, problem.source)
+    # Apply identical scheduling, load checks and billing to all three methods.
+    return evaluate_sequences(workspace, problem, schedules, baseline=True)
 
 
 def served_orders(plan):
@@ -158,6 +160,9 @@ def compare_dispatch(workspace, use_roads=True, saved=None):
         if "operating_cost" not in plan:
             plan["operating_cost"] = round(sum(r["cost"] + r["minutes"] *
                                                 workspace["hourly_cost"] / 60 for r in plan["routes"]), 2)
+        plan.setdefault("coverage", round(100 * plan["assigned"] / total, 2))
+        plan.setdefault("cost_per_order", round(plan["operating_cost"] / plan["assigned"], 2)
+                        if plan["assigned"] else None)
         served = served_orders(plan)
         plan["urgent_served"] = sum(workspace["orders"][i]["priority"] == "urgent" for i in served)
         plan["total_minutes"] = sum(route["minutes"] for route in plan["routes"])

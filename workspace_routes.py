@@ -265,7 +265,8 @@ def dispatch():
     else:
         plan = solve_dispatch(payload, use_roads)
     if is_company and not plan["routes"]:
-        raise ValueError("No orders are assigned. The previous dispatch has been preserved.")
+        details = " ".join(row["order"] + " — " + row["reason"] for row in plan["exclusions"][:5])
+        raise ValueError("No orders assigned. Previous dispatch preserved. " + details)
     payload["plan"] = plan
     store().save(g.account, g.workspace_token, payload, plan["routes"] if is_company else None)
     payload.pop("benchmarks", None)

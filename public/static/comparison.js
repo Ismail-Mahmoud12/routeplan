@@ -9,7 +9,7 @@ const methods = {
 const explanations = {
   manual: 'Uses input order and the first eligible vehicle.',
   nearest: 'Chooses the closest pickup on the earliest feasible service day.',
-  ortools: 'Prioritizes coverage, then fuel and time cost.',
+  ortools: 'Prioritizes coverage, then operating cost.',
 };
 
 const number = new Intl.NumberFormat('en-EG', {maximumFractionDigits: 2});
@@ -22,10 +22,12 @@ const fleetTime = value => {
 const amount = value => number.format(value);
 const chartMetrics = [
   ['Orders on time', 'assigned', amount],
+  ['Coverage', 'coverage', value => number.format(value) + '%'],
+  ['Cost per planned order', 'cost_per_order', value => money.format(value)],
   ['Urgent on time', 'urgent_served', amount],
   ['Distance', 'distance_km', distance],
   ['Fleet time', 'total_minutes', fleetTime],
-  ['Fuel + time', 'operating_cost', value => money.format(value)],
+  ['Operating cost', 'operating_cost', value => money.format(value)],
   ['Estimated fuel', 'fuel_cost', value => money.format(value)],
 ];
 
@@ -260,7 +262,7 @@ bindImport('comparison-upload-fleet', 'comparison-fleet', 'fleet');
 bindImport('comparison-upload-orders', 'comparison-orders', 'orders');
 bindImport('fleet-import-button', 'fleet-import-file', 'fleet', true);
 showDraft();
-for (const id of ['comparison-hourly', 'comparison-fuel', 'comparison-lat', 'comparison-lng', 'comparison-address']) {
+for (const id of ['shift-limit', 'comparison-hourly', 'comparison-fuel', 'comparison-lat', 'comparison-lng', 'comparison-address']) {
   byId(id).addEventListener('input', () => { if (result) draftChanged(); });
 }
 
@@ -269,6 +271,7 @@ function applySettings(inputs) {
   byId('comparison-lat').value = inputs.depot[0];
   byId('comparison-lng').value = inputs.depot[1];
   byId('comparison-fuel').value = inputs.fuel_price;
+  byId('shift-limit').value = inputs.max_shift_minutes ?? 0;
   byId('comparison-hourly').value = inputs.hourly_cost ?? 60;
   updateDepotLabel();
 }
@@ -307,6 +310,7 @@ async function runComparison(saved) {
   try {
     const data = await comparisonRequest('/api/workspace/compare', saved ? {source: 'saved'} : {
       source: 'draft', ...draft, depot: depot(), depot_address: depotAddress,
+      max_shift_minutes: byId('shift-limit').valueAsNumber,
       hourly_cost: byId('comparison-hourly').valueAsNumber,
       fuel_price: byId('comparison-fuel').valueAsNumber,
     });
@@ -359,12 +363,13 @@ function selectMethod(key) {
   }));
   byId('comparison-map-title').textContent = methods[key] + ' routes';
   byId('comparison-map-insight').textContent = plan.error || explanations[key] + ' ' +
-    plan.routes.length + ' vehicles used · ' + plan.unassigned.length + ' orders unassigned · Fuel + time ' + money.format(plan.operating_cost);
+    plan.routes.length + ' vehicles used · ' + plan.unassigned.length + ' orders unassigned · Operating cost ' + money.format(plan.operating_cost) + ' · Fixed ' + money.format(plan.fixed_cost ?? 0);
   const selector = byId('comparison-vehicle');
   selector.replaceChildren(new Option('All routes', ''),
     ...(plan.routes || []).map((route, index) => new Option(
       route.vehicle + ' · ' + route.visits.length / 2 + ' orders', String(index))));
   selector.disabled = !plan.routes?.length;
+  showExclusions(plan);
   renderCharts();
   renderSummary();
   drawMap();
@@ -380,9 +385,9 @@ function renderCharts() {
       const plan = plans[key];
       const row = element('div', undefined, 'comparison-chart-row' + (key === method ? ' selected' : ''));
       const caption = element('div', undefined, 'comparison-chart-label');
-      caption.append(element('span', label), element('strong', plan.error ? 'Unavailable' : format(plan[metric])));
+      caption.append(element('span', label), element('strong', plan.error ? 'Unavailable' : plan[metric] == null ? 'N/A' : format(plan[metric])));
       row.append(caption);
-      if (!plan.error) {
+      if (!plan.error && plan[metric] != null) {
         const track = element('div', undefined, 'comparison-chart-track');
         const bar = element('span', undefined, 'comparison-chart-bar');
         track.setAttribute('aria-hidden', 'true');
@@ -406,9 +411,9 @@ function renderSummary() {
   const labels = winners.map(key => methods[key]).join(' and ');
   const explanations = {
     coverage: 'served the most urgent orders, with total on-time orders as the next criterion.',
-    operating_cost: 'had the lowest estimated fuel and time cost among the top plans serving the same orders.',
-    distance_km: 'had the shortest distance after fuel and time cost was tied.',
-    total_minutes: 'had the lowest fleet time after fuel and time cost and distance were tied.',
+    operating_cost: 'had the lowest estimated operating cost among the top plans serving the same orders.',
+    distance_km: 'had the shortest distance after operating cost was tied.',
+    total_minutes: 'had the lowest fleet time after operating cost and distance were tied.',
     tie: 'tied across the ranking metrics.',
     different_orders: 'tied on coverage counts with different orders served. The cost ranking is inconclusive.',
   };

@@ -53,3 +53,70 @@ class CostTests(unittest.TestCase):
         self.assertLess(cheap['fuel_cost'],fast['fuel_cost'])
         self.assertGreater(cheap['total_minutes'],fast['total_minutes'])
         self.assertLess(fast['operating_cost'],cheap['fuel_cost']+10*cheap['total_minutes'])
+
+    def test_shift_includes_wait_service_and_return(self):
+        from plan_comparison import compare_dispatch
+        w = scenario()
+        w["orders"][0].update(pickup_end=30, delivery_start=100, priority="normal")
+        p = prepare_dispatch(w, False)
+        p.duration = [[0, 10], [15, 0]]
+        # Latest pickup 30, delivery 100, service to 105, return 120.
+        with patch("plan_comparison.prepare_dispatch", return_value=p):
+            for limit, count in [(90, 1), (89, 0), (0, 1)]:
+                w["max_shift_minutes"] = limit
+                for plan in compare_dispatch(w, False)["plans"].values():
+                    self.assertEqual(plan["assigned"], count)
+                    self.assertEqual(plan["coverage"], count * 100)
+                    if count:
+                        self.assertEqual(plan["total_minutes"], 90)
+                        self.assertEqual(plan["cost_per_order"], plan["operating_cost"])
+                    else:
+                        self.assertIsNone(plan["cost_per_order"])
+                        self.assertIn("shift", plan["exclusions"][0]["reason"])
+
+    @patch.dict(os.environ, ROUTEPLAN_SOLVE_MS="500")
+    def test_fixed_cost_changes_vehicle_and_unused_cost_is_zero(self):
+        w = scenario()
+        w["fleet"].append(dict(w["fleet"][0], name="Alternative", consumption=12))
+        w["fleet"][0]["fixed_cost"] = 500
+        w["fleet"][1]["fixed_cost"] = 25
+        p = solve_dispatch(w, False)
+        self.assertEqual(p["routes"][0]["vehicle"], "Alternative")
+        self.assertEqual(p["fixed_cost"], 25)
+        self.assertAlmostEqual(p["operating_cost"], p["fuel_cost"] + p["total_minutes"] + 25, places=2)
+        w["max_shift_minutes"] = 1
+        with self.assertRaisesRegex(NoFeasiblePlan, "shift"):
+            solve_dispatch(w, False)
+
+    def test_shift_splits_routes_with_two_vehicles(self):
+        w = scenario(2)
+        w["fleet"].append(dict(w["fleet"][0], name="Other"))
+        w["max_shift_minutes"] = 10
+        for o in w["orders"]:
+            o["delivery"] = list(w["depot"])
+        p = solve_dispatch(w, False)
+        self.assertEqual([r["minutes"] for r in p["routes"]], [10, 10])
+
+    def test_csv_and_costs(self):
+        from workspace_data import read_fleet
+        header = "type,name,capacity,max_weight_kg,consumption,driver_name,driver_email"
+        row = "van,Test,30,500,10,A,a@example.com"
+        self.assertEqual(read_fleet(header + "\n" + row)[0]["fixed_cost"], 0)
+        self.assertEqual(read_fleet(header + ",fixed_cost\n" + row + ",34.75")[0]["fixed_cost"], 34.75)
+        with self.assertRaisesRegex(ValueError, "different drivers"):
+            read_fleet(header + "\n" + row + "\n" + row.replace("a@", "A@"))
+        with self.assertRaises(ValueError):
+            read_fleet(header + ",fixed_cost\n" + row + ",-1")
+        with self.assertRaises(ValueError):
+            workspace(dict(scenario(), max_shift_minutes=5.5), "company")
+
+    def test_exclusion_diagnostics(self):
+        w = scenario(3)
+        for o in w["orders"]:
+            o["priority"] = "normal"
+        w["orders"][0]["weight_kg"] = 30
+        w["orders"][1].update(pickup_end=1, delivery_end=2)
+        plan = solve_dispatch(w, False)
+        self.assertEqual(plan["coverage"], 33.33)
+        self.assertIn("weight", plan["exclusions"][0]["reason"])
+        self.assertIn("window", plan["exclusions"][1]["reason"])

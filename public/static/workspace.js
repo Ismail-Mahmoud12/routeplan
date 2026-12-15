@@ -91,6 +91,7 @@ async function hydrate(open = false) {
   $('logout').hidden = false;
   $('workspace-load').hidden = true;
   $('workspace').hidden = false;
+  $('shift-limit').value = state.draft.max_shift_minutes ?? 0;
   $('hourly-cost').value = state.draft.hourly_cost ?? 60;
   $('fuel-price').value = state.draft.fuel_price;
   syncDepot();
@@ -152,12 +153,16 @@ function drawKPIs() {
   const all = routes();
   const plan = state.mode === 'planner' ? state.draft.plan : null;
   const report = $('plan-quality');
+  showExclusions(plan);
   report.hidden = !plan?.verified;
   if (plan?.verified) {
     const longest = Math.max(...all.map(r => r.minutes));
     report.textContent = [
       plan.optimal ? 'Optimal for this model' : 'Best found · constraints checked',
-      'Fuel + time ' + currency(plan.operating_cost),
+      'Operating cost ' + currency(plan.operating_cost),
+      'Fixed ' + currency(plan.fixed_cost ?? 0),
+      'Coverage ' + (plan.coverage ?? Math.round(100 * plan.assigned / state.draft.orders.length)) + '%',
+      plan.assigned ? currency(plan.cost_per_order ?? plan.operating_cost / plan.assigned) + ' per planned order' : '',
       Math.floor(plan.total_minutes/60) + 'h ' + plan.total_minutes%60 + 'm fleet time',
       plan.planning_seconds + 's planning',
       plan.routing_source === 'osrm' ? 'Road matrix' : 'Estimated travel',
@@ -207,7 +212,7 @@ function renderDraft() {
   $('add-vehicle').hidden = isCourier() && fleet.length > 0;
   $('fleet-list').replaceChildren(...fleet.map((vehicle, index) => editableItem(
     vehicle.name, vehicleLabel(vehicle.type) + ' · ' + vehicle.capacity +
-      ' parcels' + (vehicle.driver_name ? ' · ' + vehicle.driver_name : ''),
+      ' parcels' + (Number(vehicle.fixed_cost) ? ' · ' + currency(vehicle.fixed_cost) + ' fixed' : '') + (vehicle.driver_name ? ' · ' + vehicle.driver_name : ''),
     () => openVehicle(index), () => { fleet.splice(index, 1); changed(); })));
   $('order-list').replaceChildren(...orders.map((order, index) => editableItem(
     order.name, order.priority === 'urgent' ? 'Urgent · ' + order.parcels + ' parcels' : order.parcels + ' parcels',
@@ -275,10 +280,11 @@ function syncDepot() {
 }
 
 function readSettings() {
-  const fields = ['fuel-price', 'depot-lat', 'depot-lng', 'hourly-cost'].map($);
+  const fields = ['fuel-price', 'depot-lat', 'depot-lng', 'hourly-cost', 'shift-limit'].map($);
   if (fields.some(field => !field.reportValidity() || !Number.isFinite(field.valueAsNumber))) {
-    throw new Error('Check the fuel price, hourly cost and depot coordinates.');
+    throw new Error('Check the fuel price, hourly cost, shift limit and depot coordinates.');
   }
+  state.draft.max_shift_minutes = fields[4].valueAsNumber;
   state.draft.hourly_cost = fields[3].valueAsNumber;
   state.draft.fuel_price = fields[0].valueAsNumber;
   state.draft.depot = [fields[1].valueAsNumber, fields[2].valueAsNumber];
@@ -290,7 +296,7 @@ $('depot-address').addEventListener('input', event => {
   state.dirty = true;
 });
 
-for (const id of ['fuel-price', 'depot-lat', 'depot-lng', 'hourly-cost']) $(id).addEventListener('change', () => {
+for (const id of ['fuel-price', 'depot-lat', 'depot-lng', 'hourly-cost', 'shift-limit']) $(id).addEventListener('change', () => {
   try {
     readSettings();
     changed();
@@ -316,7 +322,7 @@ $('dispatch').onclick = () => task(async () => {
   return result.plan;
 }, 'Planning pickup and delivery routes…', plan => {
   const result = plan.assigned + (isCourier() ? ' orders planned.' : ' orders dispatched.');
-  return plan.unassigned.length ? result + ' Unassigned: ' + plan.unassigned.join(', ') + '.' : result;
+  return plan.unassigned.length ? result + ' ' + plan.unassigned.length + ' unassigned. Review details below.' : result;
 });
 
 for (const button of document.querySelectorAll('[data-close]')) {

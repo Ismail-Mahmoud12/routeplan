@@ -10,6 +10,7 @@ from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
 from road_network import load_matrix, load_rectangular
 from routing import Stop, estimated_meters
+from workspace_data import validate_drivers
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ def prepare_dispatch(workspace, use_roads):
     fleet, orders = workspace["fleet"], workspace["orders"]
     if not fleet or not orders:
         raise ValueError("Add at least one vehicle and one order.")
+    validate_drivers(fleet)
     depot = tuple(workspace["depot"])
     dates = [date.fromisoformat(value) for order in orders
              for key, value in order.items() if key.endswith("_date") and value]
@@ -149,7 +151,7 @@ class NoFeasiblePlan(ValueError):
     pass
 
 
-def evaluate_sequences(workspace, problem, sequences, partial=False):
+def evaluate_sequences(workspace, problem, sequences, partial=False, *, baseline=False):
     """Replay from scratch. Earliest return then latest departure minimizes span."""
     orders, fleet = workspace["orders"], workspace["fleet"]
     if len(sequences) != len(fleet):
@@ -198,14 +200,15 @@ def evaluate_sequences(workspace, problem, sequences, partial=False):
             visits.append(dispatch_visit(event, orders[event.order], minute))
             following = node
         start = minute - problem.duration[0][lookup[following]]
-        if start < 0:
+        limit = workspace.get("max_shift_minutes")
+        if start < 0 or (limit and end - start > limit):
             return None
         routes.append(dispatch_route(workspace, problem, vehicle, visits[::-1], meters, start, end))
-    if not partial and any(o["priority"] == "urgent" and i not in assigned for i,o in enumerate(orders)):
+    if not partial and not baseline and any(o["priority"] == "urgent" and i not in assigned for i,o in enumerate(orders)):
         return None
     if partial:
-        return {"operating_cost": sum(r["cost"] + r["time_cost"] for r in routes)}
-    return summarize_dispatch(fleet, orders, routes, assigned, problem.source)
+        return {"operating_cost": sum(r["cost"] + r["time_cost"] + r["fixed_cost"] for r in routes)}
+    return summarize_dispatch(workspace, problem, routes, assigned)
 
 
 def plan_score(plan):
@@ -304,7 +307,14 @@ def solve_dispatch(workspace, use_roads=True, problem=None):
         budget = min(18000, max(100, int(os.environ.get("ROUTEPLAN_SOLVE_MS", default))))
         consider(search_routes(workspace, problem, seed, budget))
     if best is None:
-        raise NoFeasiblePlan("No valid plan found. Check urgent windows and vehicle capacities.")
+        issues = []
+        for i, order in enumerate(orders):
+            if order["priority"] == "urgent":
+                reason = exclusion_reason(workspace, problem, i)
+                if not reason.startswith("Fits alone"):
+                    issues.append(order["name"] + " — " + reason)
+        raise NoFeasiblePlan("No valid plan found with all urgent orders. " +
+                             (" ".join(issues[:5]) or "Check competing windows, capacity and shift limits."))
     best.update(verified=True, optimal=exact, planning_seconds=round(monotonic()-started, 2))
     return best
 
@@ -323,7 +333,9 @@ def search_routes(workspace, problem, seed, budget):
     minute_cost = round(workspace.get("hourly_cost", 60) * 100)
     factors = [vehicle["consumption"] * workspace["fuel_price"] * 6000 / 100000 for vehicle in fleet]
     evaluators = {}
+    fixed = [round(v.get("fixed_cost", 0) * 6000) for v in fleet]
     for k, rate in enumerate(factors):
+        routing.SetFixedCostOfVehicle(fixed[k], k)
         if rate not in evaluators:
             evaluators[rate] = routing.RegisterTransitCallback(
                 lambda a, b, rate=rate: round(distance_at(a, b) * rate))
@@ -344,10 +356,13 @@ def search_routes(workspace, problem, seed, budget):
         0, [round(vehicle["max_weight_kg"] * 1000) for vehicle in fleet], True, "Weight",
     )
     time.SetSpanCostCoefficientForAllVehicles(minute_cost)
+    if workspace.get("max_shift_minutes"):
+        for k in range(len(fleet)):
+            time.SetSpanUpperBoundForVehicle(workspace["max_shift_minutes"], k)
     solver = routing.solver()
     # A missed normal order must cost more than any possible fleet operating cost.
     arcs = len(events) + len(fleet)
-    normal_penalty = 1 + arcs * ceil(max(map(max, distance)) * max(factors)) + horizon * len(fleet) * minute_cost
+    normal_penalty = 1 + sum(fixed) + arcs * ceil(max(map(max, distance)) * max(factors)) + horizon * len(fleet) * minute_cost
     if normal_penalty * (len(orders) + 1) >= 2**62:
         raise ValueError("Cost range too large. Split the plan into smaller dispatches.")
     for i, order in enumerate(orders):
@@ -408,6 +423,7 @@ def dispatch_route(workspace, problem, vehicle, visits, meters, starts_at, ends_
         "vehicle": vehicle["name"], "type": vehicle["type"],
         "driver": vehicle["driver_name"], "driver_email": vehicle["driver_email"],
         "capacity": vehicle["capacity"], "peak_load": peak,
+        "fixed_cost": vehicle.get("fixed_cost", 0),
         "time_cost": (ends_at - starts_at) * workspace.get("hourly_cost", 60) / 60,
         "meters": meters, "cost": meters * vehicle["consumption"] * workspace["fuel_price"] / 100_000,
         "starts_at": starts_at, "ends_at": ends_at, "minutes": ends_at - starts_at,
@@ -416,7 +432,31 @@ def dispatch_route(workspace, problem, vehicle, visits, meters, starts_at, ends_
     }
 
 
-def summarize_dispatch(fleet, orders, routes, assigned, source):
+def exclusion_reason(workspace, problem, index):
+    """Report a concrete conflict or explicitly qualify the direct-trip diagnostic."""
+    pickup, drop = problem.events[2*index+1:2*index+3]
+    if not any(v["capacity"] >= pickup.parcels and
+               round(v["max_weight_kg"] * 1000) >= pickup.grams for v in workspace["fleet"]):
+        return "No vehicle fits both parcel count and weight."
+    a, b = problem.lookup[2*index+1:2*index+3]
+    outbound = problem.duration[0][a]
+    between = 5 + problem.duration[a][b]
+    inbound = 5 + problem.duration[b][0]
+    start = max(outbound, pickup.opens)
+    finish = max(start + between, drop.opens)
+    if start > pickup.closes or finish > drop.closes:
+        return "Direct trip misses a pickup or delivery window."
+    if finish + inbound > problem.events[0].closes:
+        return "Direct trip returns after the planning horizon."
+    span = finish + inbound - min(pickup.closes, finish - between) + outbound
+    if workspace.get("max_shift_minutes") and span > workspace["max_shift_minutes"]:
+        return f"Direct trip needs {span} minutes, over the shift limit."
+    return "Fits alone. No slot selected in this plan."
+
+
+def summarize_dispatch(workspace, problem, routes, assigned):
+    fleet, orders, source = workspace["fleet"], workspace["orders"], problem.source
+    operating = sum(r["cost"] + r["time_cost"] + r["fixed_cost"] for r in routes)
     unassigned = [order["name"] for i, order in enumerate(orders) if i not in assigned]
     rates = {}
     for priority in ("urgent", "normal"):
@@ -425,7 +465,12 @@ def summarize_dispatch(fleet, orders, routes, assigned, source):
     return {
         "routes": routes, "unassigned": unassigned, "assigned": len(assigned),
         "distance_km": round(sum(route["meters"] for route in routes) / 1000, 2),
-        "operating_cost": round(sum(r["cost"] + r["time_cost"] for r in routes), 2),
+        "operating_cost": round(operating, 2),
+        "fixed_cost": round(sum(r["fixed_cost"] for r in routes), 2),
+        "coverage": round(100 * len(assigned) / len(orders), 2),
+        "cost_per_order": round(operating / len(assigned), 2) if assigned else None,
+        "exclusions": [{"order": o["name"], "reason": exclusion_reason(workspace, problem, i)}
+                       for i, o in enumerate(orders) if i not in assigned],
         "total_minutes": sum(r["minutes"] for r in routes),
         "fuel_cost": round(sum(route["cost"] for route in routes), 2),
         "utilization": round(100 * sum(route["peak_load"] for route in routes) /

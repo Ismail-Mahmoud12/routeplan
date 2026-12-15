@@ -59,6 +59,7 @@ def vehicle(value):
         "type": kind, "name": label(value.get("name")),
         "capacity": number(value.get("capacity"), 1, 1_000_000, True),
         "max_weight_kg": number(value.get("max_weight_kg"), .001, 100_000),
+        "fixed_cost": round(number(0 if value.get("fixed_cost", "") == "" else value["fixed_cost"], 0, 1_000_000), 2),
         "consumption": number(value.get("consumption"), .1, 200),
         "driver_name": label(value.get("driver_name"), required=False),
         "driver_email": email(value.get("driver_email"), required=False),
@@ -117,6 +118,7 @@ def workspace(value, role):
         "fleet": fleet, "orders": [order(row) for row in value["orders"]],
         "depot": point(value.get("depot", DEFAULT_DEPOT)),
         "depot_address": label(value.get("depot_address"), required=False),
+        "max_shift_minutes": number(value.get("max_shift_minutes", 0), 0, 10080, True),
         "hourly_cost": round(number(value.get("hourly_cost", 60), 0, 100000), 2),
         "fuel_price": number(value.get("fuel_price", 15), 0, 1000),
     }
@@ -147,6 +149,18 @@ def read_orders(raw):
     return result
 
 
+def validate_drivers(fleet):
+    drivers = {}
+    for vehicle in fleet:
+        address = (vehicle.get("driver_email") or "").strip().lower()
+        if not address:
+            continue
+        if address in drivers:
+            raise ValueError(f"Assign different drivers to {drivers[address]} and {vehicle['name']}. "
+                             "One vehicle per driver in each dispatch.")
+        drivers[address] = vehicle["name"]
+
+
 def read_fleet(raw):
     reader = csv.DictReader(StringIO(raw.lstrip("\ufeff")), strict=True)
     required = {"type", "name", "capacity", "max_weight_kg", "consumption",
@@ -168,4 +182,5 @@ def read_fleet(raw):
         raise ValueError(f"CSV line {reader.line_num}: {error}") from error
     if not fleet:
         raise ValueError("Upload at least one vehicle.")
+    validate_drivers(fleet)
     return fleet
