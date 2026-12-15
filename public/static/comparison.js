@@ -453,6 +453,14 @@ function renderOptimality() {
   byId('optimality-method').textContent = info.method || 'The selected instance could not be solved.';
   byId('optimality-gap').textContent = info.gap == null ? 'Not certified' : number.format(info.gap) + '%';
   byId('optimality-note').textContent = certified ? 'Every feasible assignment was enumerated for this small instance.' : info.status === 'best_found' ? 'A global optimum cannot be proven for this large instance within a practical demo time.' : 'Review the solver exclusions before comparing results.';
+  const benchmark = info.benchmark;
+  if (benchmark) {
+    byId('benchmark-name').textContent = benchmark.name;
+    byId('benchmark-routeplan').textContent = number.format(benchmark.routeplan);
+    byId('benchmark-optimum').textContent = number.format(benchmark.global_optimum);
+    byId('benchmark-gap').textContent = number.format(benchmark.gap) + '%';
+    byId('benchmark-result').textContent = benchmark.result;
+  }
 }
 
 async function drawMap() {

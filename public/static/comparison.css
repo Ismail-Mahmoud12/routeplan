@@ -36,7 +36,12 @@
 .optimality-grid strong { display: block; font-size: 22px; margin-top: 5px; }
 .optimality-grid span { color: var(--muted); font-size: 12px; }
 .optimality-grid p { margin-top: 5px; font-size: 12px; }
+.exact-benchmark { display:grid; grid-template-columns:2fr repeat(4,1fr); gap:12px; margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+.exact-benchmark > div { display:flex; flex-direction:column; gap:5px; }
+.exact-benchmark span { color:var(--muted); font-size:12px; }
+.exact-benchmark strong { font-variant-numeric:tabular-nums; }
 @media(max-width:600px){.optimality-grid{grid-template-columns:1fr}.optimality-head{align-items:flex-start;gap:10px}}
+@media(max-width:600px){.exact-benchmark{grid-template-columns:1fr 1fr}.exact-benchmark > div:first-child{grid-column:1/-1}}
 .comparison-methodology { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 12px; }
 .comparison-methodology dl { margin: 8px 0 0; }
 .comparison-methodology dt { font-weight: 650; }
