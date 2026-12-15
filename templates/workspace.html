@@ -17,7 +17,7 @@
   <script src="/static/playback.js" defer></script>
   {% endif %}
   <script src="/static/workspace-editors.js" defer></script>
-  {% if tracking and page == "workspace" %}<script src="/static/tracking.js" defer></script>{% endif %}
+  {% if tracking and page == "workspace" %}<script src="/static/pairing.js" defer></script><script src="/static/tracking.js" defer></script>{% endif %}
   <script src="/static/workspace.js" defer></script>
 </head>
 <body data-page="{{ page }}" data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">

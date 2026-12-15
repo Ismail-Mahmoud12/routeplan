@@ -57,10 +57,12 @@
       const controls = el('div',undefined,'row');
       const button = el('button','Confirm ' + type,'primary');
       const note = el('small');
+      note.setAttribute('role','status');
       button.disabled = !storage || pending;
       button.onclick = async () => {
         if (pending || !window.confirm('Confirm ' + type.toLowerCase() + ' for ' + visit.order + '?')) return;
         pending = button.disabled = true;
+        note.textContent='Confirming stop…';
         try {
           const result = await confirmStop(done,latest?.receipt);
           accept(result.progress,result.packet);
@@ -71,7 +73,7 @@
           if (latest && done) card.querySelector('button')?.removeAttribute('disabled');
         }
       };
-      controls.append(mapsLink(visit.point,'Open Google Maps'),button);
+      controls.append(mapsLink(visit.point,'Open in Maps'),button);
       card.append(controls,note);
     }
     function accept(progress, packet) {
@@ -100,6 +102,9 @@
   window.routeTracking = (route, id) => {
     release();
     const panel = $('tracking');
+    const assigned = isCourier() && state.mode === 'assigned';
+    (assigned ? $('kpis') : $('egypt-map')).before(panel);
+    panel.classList.toggle('courier-trip',assigned);
     panel.replaceChildren();
     const independent = isCourier() && state.mode !== 'assigned';
     panel.hidden = !route && (independent || !isCourier());
@@ -117,9 +122,11 @@
     const controls = el('div', undefined, 'row');
     controls.append(focus, action);
     if (!independent) panel.append(status, controls);
+    let pairing, pairNonce;
     let lease, closed = false, socket, tick, pulse, retry, timeout, point, last = 0;
     release = () => {
       closed = true;
+      pairing?.close();
       clearInterval(lease);
       clearInterval(tick);
       clearInterval(pulse);
@@ -141,39 +148,11 @@
     function prepareTrip() {
       return tripCard(panel, route, courier, (index, receipt) => requestAccess('confirm',{index,receipt}));
     }
-    focus.onclick = () => state.map.locate(point, true);
-    function showPairing(data) {
-      const box = el('div');
-      box.style.width = '100%';
-      const img = el('img');
-      img.src = data.qr;
-      img.alt = 'Private Traccar pairing code';
-      img.style.cssText = 'width:min(260px,100%);display:block;background:white;border-radius:10px;margin:10px 0';
-      const copy = el('button', 'Copy server URL');
-      const input = el('input');
-      input.readOnly = true;
-      input.value = data.url;
-      input.hidden = true;
-      copy.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(data.url);
-          copy.textContent = 'Copied';
-        } catch {
-          input.hidden = false;
-          input.select();
-        }
-      };
-      box.append(el('p','Share your location with the dispatching company for this route. Scan in Traccar or paste the server URL, then start tracking. Keep this code private.'),
-        copy,input,img,el('p','Stop Traccar on your phone when finished. Hiding this code does not stop uploads.'));
-      panel.append(box);
-      action.textContent = 'Hide code';
-      action.onclick = () => {
-        box.remove();
-        action.textContent = 'Pair Traccar';
-        action.onclick = pairDevice;
-      };
-      action.disabled = false;
-    }
+    focus.onclick = () => {
+      if (!state.map || !point) return;
+      state.map.locate(point,true);
+      $('egypt-map').scrollIntoView({block:'center'});
+    };
     function connect(p, key) {
       if (closed) return;
       const topic = 'realtime:' + p.topic;
@@ -187,6 +166,7 @@
         clearInterval(pulse);
         clearInterval(tick);
         if (closed) return;
+        pairing?.update(pairNonce,false);
         status.classList.remove('gps-live');
         status.textContent = 'GPS · Reconnecting…';
         state.map?.locate(null);
@@ -198,6 +178,7 @@
         status.textContent = (courier ? 'Traccar' : route.driver) + ' · ' + (last ?
           (age > 90 ? 'Offline' : age > 30 ? 'Stale' : 'Connected · Live') + ' · ' + age + 's ago' : 'Waiting for GPS…');
         status.classList.toggle('gps-live', !!last && age <= 30);
+        pairing?.update(pairNonce, !!last && age<=30);
       };
       ws.onmessage = async e => {
         if (closed || socket !== ws) return;
@@ -224,12 +205,18 @@
           if (!Array.isArray(value)) return trip.accept(value,m.payload.payload.box);
           const [lat,lon,t] = value;
           if (closed || socket !== ws || t <= last || ws.readyState !== 1) return;
+          pairNonce = value[3];
           point = [lat,lon];
           const initial = !last;
           last = t;
           update();
-          focus.hidden = !state.map;
-          state.map?.locate(point,initial && !courier);
+          const place = () => {
+            if (closed || ws!==socket || ws.readyState!==1 || !state.map || t!==last) return;
+            focus.hidden=false;
+            state.map.locate(point,initial);
+          };
+          if (state.map) place();
+          else state.mapReady?.then(place).catch(()=>{});
         } catch { /* Ignore malformed or unauthenticated broadcasts. */ }
       };
     }
@@ -237,9 +224,9 @@
       action.disabled = true;
       try {
         const data = await requestAccess('pair');
-        if (!closed) showPairing(data);
+        if (!closed) pairing=showTraccar(data,route.vehicle+' · '+route.driver);
       } catch (error) {
-        panel.append(el('small',error.message));
+        if (!closed) panel.append(el('small',error.message));
       } finally { action.disabled = false; }
     }
     async function watch() {
@@ -265,6 +252,7 @@
           if (!closed) { reset(); panel.prepend(el("span","Tracking paused. Refresh routes.")); }
         }, 60000);
       } catch (error) {
+        if (closed) return;
         status.textContent = error.message;
         if (courier) {
           const retryButton = el('button','Retry connection');

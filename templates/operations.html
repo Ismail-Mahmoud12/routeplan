@@ -7,11 +7,11 @@
 <link rel="stylesheet" href="/static/vendor/leaflet.css">
 <link rel="stylesheet" href="/static/workspace.css">
 <link rel="stylesheet" href="/static/operations.css">
-{% for file in ['vendor/leaflet','basemap','workspace-map','workspace-editors','playback','fleet-feed','operations'] %}
+{% for file in ['vendor/leaflet','basemap','workspace-map','workspace-editors','playback','pairing','fleet-feed','operations'] %}
 <script defer src="/static/{{ file }}.js"></script>
 {% endfor %}
 </head>
-<body data-osrm="{{ osrm }}" data-source="{{ 'demo' if demo else 'live' if live else 'plan' }}">
+<body data-csrf="{{ csrf }}" data-osrm="{{ osrm }}" data-source="{{ 'demo' if demo else 'live' if live else 'plan' }}">
 <header class="masthead">
   {% include "workspace-nav.html" %}
   <div class="header-right"><a href="/hue{{ '' if demo else '/operations' }}">{{ 'HUE Challenge' if demo else 'Try HUE simulation' }}</a></div>
@@ -31,6 +31,21 @@
       <div><small>{{ label }}</small><strong id="stat{{ loop.index0 }}"></strong></div>
       {% endfor %}
     </section>
+    {% if live %}
+    <section class="surface trip-console">
+      <div class="row spread">
+        <div><small class="mode">LIVE FLEET TRACKING</small><h2>Trip execution</h2></div>
+        <select id="trip-choice" aria-label="Assigned driver"></select>
+      </div>
+      <div class="row spread">
+        <div class="trip-info"><strong id="trip-signal"></strong><p id="trip-next"></p></div>
+        <div class="row"><button id="follow" aria-pressed="false" disabled>Follow driver</button>
+        <button class="primary" id="pair">Pair Traccar</button></div>
+      </div>
+      <progress aria-label="Confirmed stops" id="trip-progress"></progress>
+      <details><summary id="trip-summary"></summary><ol id="trip-stops"></ol></details>
+    </section>
+    {% endif %}
     <div class="layout">
       <section class="surface">
         <div class="panel-head"><h2 id="view">Fleet overview</h2><button id="all">Fit all routes</button></div>

@@ -105,6 +105,8 @@ def receive(token):
         abort(400)
     if fix:
         topic, key = channel(claim["route"] if isinstance(claim, dict) else token)
+        if isinstance(claim, dict) and claim.get("nonce"):
+            fix.append(claim["nonce"])
         iv = token_bytes(12)
         encrypted = AESGCM(key).encrypt(iv, json.dumps(fix).encode(), None)
         try:
@@ -126,7 +128,7 @@ def tracking():
     selector = 'driver_email' if courier else 'owner'
     identity = g.account.email if courier else g.account.id
     query = '/rest/v1/assignments?select=id,payload&'+selector+'=eq.'+quote(identity, safe='')
-    if courier:
+    if courier or data.get('action') == 'pair':
         assignment = data.get('id')
         if type(assignment) is not int:
             raise ValueError("Refresh assigned routes.")
@@ -160,10 +162,13 @@ def tracking():
     result = dict(topic=topic, key=encode(key),
                   endpoint=os.environ['SUPABASE_URL'].rstrip('/').replace('https:', 'wss:'),
                   publishable=os.environ['SUPABASE_PUBLISHABLE_KEY'])
-    if courier and data.get('action') == 'pair':
-        token = signer().dumps({'route':scope, 'nonce':token_urlsafe(16)})
+    if data.get('action') == 'pair':
+        if g.account.role not in ('courier', 'company'):
+            raise StoreError('Assignment access required.', 403)
+        nonce = token_urlsafe(16)
+        token = signer().dumps({'route':scope, 'nonce':nonce})
         url = 'https://' + os.environ['VERCEL_URL'] + '/gps/' + token
-        return dict(url=url, qr=segno.make(url).svg_data_uri(scale=5))
+        return dict(url=url, nonce=nonce, qr=segno.make(url).svg_data_uri(scale=5))
     return result
 
 
@@ -184,7 +189,7 @@ def fleet_channels():
                        token=g.workspace_token)
         for row in rows:
             topic, key = channel('assignment:' + os.environ['VERCEL_URL'] + ':' + str(row['id']))
-            channels.append(dict(topic=topic, key=encode(key), route=row['payload'],
+            channels.append(dict(id=row["id"], topic=topic, key=encode(key), route=row['payload'],
                                  created=row['created_at']))
         offset += len(rows)
         if len(rows) < 100:

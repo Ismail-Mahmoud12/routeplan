@@ -27,3 +27,18 @@
 @media(max-width:850px){.layout{grid-template-columns:1fr}.totals{grid-template-columns:repeat(3,1fr);gap:6px}.totals div{padding:10px}.totals small{font-size:11px}#ops-map{height:310px}.ops{width:94%}}
 .ops .campus-tag span {color:var(--accent)}
 #loss[aria-pressed=true] {color:#ffc483;border-color:#ffc483}
+.trip-console {display:grid;gap:12px;padding:16px;margin-bottom:12px;overflow-wrap:anywhere}
+.trip-console select {width:min(100%,330px);font-size:15px}
+.trip-console h2 {font-size:19px;letter-spacing:-.04em;margin-top:4px}
+.trip-info {min-width:0;flex:1 1 290px}
+.trip-info p {padding:5px 0 0;font-size:13px}
+.trip-console progress {accent-color:var(--accent);height:6px;width:100%}
+.trip-console summary {font-size:13px;color:var(--muted);cursor:pointer}
+.trip-console ol {max-height:210px;overflow:auto;line-height:2;padding-left:30px}
+#follow[aria-pressed=true] {color:var(--accent);border-color:var(--accent)}
+@media(max-width:650px){
+  .trip-console {padding:12px}
+  .trip-console select,.trip-console .row {width:100%}
+  .trip-console button {flex:1 1 125px;min-height:44px}
+  .trip-console select {font-size:16px}
+}

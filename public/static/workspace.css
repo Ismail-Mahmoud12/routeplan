@@ -307,3 +307,22 @@ button.clear-list:is(:hover, :focus-visible) {
 }
 .campus-tag { text-align:center; line-height:21px; font-weight:800; background:#121416; color:#dff19c; border:2px solid; border-radius:6px; }
 .campus-tag::after { content:""; display:block; margin:auto; width:2px; height:20px; background:#121416; }
+.pair-dialog {width:min(425px,94vw);max-height:92dvh;padding:20px;border:1px solid #687449;border-radius:17px;box-shadow:0 10px 60px #0009}
+.pair-dialog[open] {display:grid;gap:12px}
+.pair-dialog h2 {font-size:20px;letter-spacing:-.04em}
+.pair-dialog strong {overflow-wrap:anywhere}
+.pair-dialog p,.pair-dialog small {font-size:13px;line-height:1.5;color:var(--muted)}
+.pair-dialog p[role=status] {background:#20251c;border-radius:8px;padding:10px;color:#ffce89;font-weight:650}
+.pair-dialog p.gps-live {color:var(--accent)}
+.pair-dialog img {display:block;justify-self:center;background:white;width:min(100%,250px,36dvh);aspect-ratio:1;border-radius:9px}
+.pair-dialog input {font-size:16px;min-width:0}
+#tracking.courier-trip {padding:16px;gap:12px;margin:12px 0;border:1px solid #525e37;border-radius:14px}
+.courier-trip .trip-card strong {font-size:18px;letter-spacing:-.02em}
+.courier-trip .trip-card .row {margin-top:12px}
+.courier-trip .trip-card .row>* {min-height:44px}
+@media(max-width:560px){
+  .courier-trip .trip-card .row {display:grid;grid-template-columns:1fr;gap:8px}
+  .pair-dialog {padding:14px;gap:8px}
+  .pair-dialog button {min-height:44px}
+  .map-panel>.panel-head {flex-wrap:wrap}
+}

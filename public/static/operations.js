@@ -45,10 +45,81 @@ else (() => {
     const p = Object.fromEntries(cairo.formatToParts(date).map(x=>[x.type,x.value]));
     return {day:Date.UTC(+p.year,p.month-1,+p.day),min:+p.hour*60 + +p.minute};
   }
+  let active=0, following=false, pairing, lastPosition, shownStep;
+  function follow(value) {
+    following=value;
+    lastPosition=null;
+    id('follow').setAttribute('aria-pressed',String(value));
+    id('follow').textContent=value?'Stop following':'Follow driver';
+  }
+  function choose(i) {
+    if (source!=='live') return;
+    follow(false);
+    active=i;
+    id('trip-choice').value=String(i);
+    shownStep=null;
+    pairing?.close();
+    pairing=null;
+  }
+  function trip(row,s) {
+    const r=row.route;
+    const done=row.done;
+    const n=r.visits.length;
+    id('trip-signal').textContent=(s.online?'✓ Traccar connected · ':'GPS · ')+s.signal;
+    id('trip-signal').className=s.online?'good':'warn';
+    id('follow').disabled=!row.point || !map;
+    pairing?.update(row.pairNonce,s.online);
+    if (shownStep===done) return;
+    shownStep=done;
+    id('trip-progress').max=n;
+    id('trip-progress').value=done;
+    id('trip-summary').textContent=done+'/'+n+' stops confirmed · '+s.count+'/'+s.total+' delivered';
+    id('trip-next').textContent=s.next ? 'Next · '+s.next.kind+' · '+s.next.order+' · '+scheduleTime(s.next.time,r) :
+      'All stops confirmed';
+    id('trip-stops').replaceChildren(...r.visits.map((v,j)=>{
+      const li=make('li',(j<done?'✓ ':j===done?'Next · ':'')+v.kind+' · '+v.order+' · '+scheduleTime(v.time,r));
+      li.className=j<done?'good':j===done?'warn':'';
+      return li;
+    }));
+  }
+  if (source==='live') {
+    id('trip-choice').onchange=()=>select(Number(id('trip-choice').value));
+    id('follow').onclick=()=>{
+      follow(!following);
+      if (following) {
+        move();
+        id('ops-map').scrollIntoView({block:'center'});
+      }
+    };
+    id('pair').onclick=async()=>{
+      const row=rows[active];
+      if (!row) return;
+      id('pair').disabled=true;
+      id('pair').textContent='Preparing…';
+      try {
+        const response=await fetch('/api/workspace/tracking',{method:'POST',
+          headers:{'Content-Type':'application/json','X-CSRF-Token':document.body.dataset.csrf},
+          body:JSON.stringify({action:'pair',id:row.id,route:row.route}),signal:AbortSignal.timeout(12000)});
+        const data=await response.json();
+        if (rows[active]!==row) return;
+        if (!response.ok || !data.qr) throw Error();
+        pairing=showTraccar(data,row.route.vehicle+' · '+row.route.driver);
+      } catch {
+        if (rows[active]===row) report('Could not create the pairing code. Refresh your dispatch and retry.');
+      } finally {
+        id('pair').disabled=false;
+        id('pair').textContent='Pair Traccar';
+      }
+    };
+  }
   let rows=[], focus=-1, map, mapReady, controller, release, refreshTimer, session=0;
   let playing=demo, minute=505, last=performance.now(), dirty=true, lastTick=-1;
   const color = i=>colors[i%colors.length];
   function select(i) {
+    if (source==='live') {
+      if (i>=0) choose(i);
+      else follow(false);
+    }
     focus=i;
     draw();
     paint();
@@ -76,10 +147,16 @@ else (() => {
         .catch(()=>{if(rows.length) id('roads').textContent='Street paths unavailable';});
     }
     map.fit(bounds);
+    lastPosition=null;
     move();
   }
   function move() {
     if (!map) return;
+    const position=rows[active]?.point;
+    if (following && position && position!==lastPosition) {
+      map.follow(position);
+      lastPosition=position;
+    }
     for (const row of rows) {
       if (!row.point || (focus>=0 && focus!==row.index)) continue;
       if (row.move) row.move(row.point);
@@ -100,6 +177,7 @@ else (() => {
         if (Number.isInteger(done) && done>0 && done<=r.visits.length) row.done=done;
       } catch {}
     }
+    if (source==='live') id('trip-choice').append(new Option(r.vehicle+' · '+r.driver,String(i)));
     row.keywords=[r.driver,r.vehicle,...r.visits.map(v=>v.order)].join(' ').toLowerCase();
     row.button=make('button','');
     row.button.style.setProperty('--hue',color(i));
@@ -135,6 +213,7 @@ else (() => {
       const day=r.start_date ? Date.parse(r.start_date+'T00:00:00Z') : row.created ? local(new Date(row.created)).day : current.day;
       const now=demo ? minute : current.min+(current.day-day)/60000;
       const s=routeStatus(row,now,Date.now()/1000,source);
+      if (source==='live' && row.index===active) trip(row,s);
       totals[1]+=Number(demo ? !row.lost && minute>=r.starts_at && minute<r.ends_at : s.online);
       totals[2]+=s.count; totals[3]+=s.urgentDone;
       count+=s.total; priority+=s.urgent;
@@ -169,6 +248,11 @@ else (() => {
     }
   }
   function clear() {
+    if (source==='live') {
+      choose(0);
+      id('trip-choice').replaceChildren();
+      id('trip-stops').replaceChildren();
+    }
     release?.(); release=null;
     controller?.abort();map?.clear();
     rows=[];focus=-1;
@@ -201,7 +285,13 @@ else (() => {
         simulate();
       } else if (source==='live') {
         report('Connecting to drivers…');
-        release=fleetFeed(data,rows,report,()=>{dirty=true;move();});
+        release=fleetFeed(data,rows,report,row=>{
+          if (row===rows[active] && row.point && !row.seen) {
+            row.seen=true;
+            if (focus===active || rows.length===1 || pairing) follow(true);
+          }
+          dirty=true;move();
+        });
       } else report('Saved plan only · Live signals and confirmations require the Supabase preview.');
       paint();
       mapReady ??= createWorkspaceMap(id('ops-map'),id('credit'),()=>{});

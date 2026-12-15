@@ -46,17 +46,18 @@ function fleetFeed(config, rows, report, changed) {
         if (stopped || ws!==socket || ws.readyState!==1) return;
         const data = JSON.parse(new TextDecoder().decode(raw));
         if (Array.isArray(data)) {
-          const [lat,lon,stamp] = data;
+          const [lat,lon,stamp,nonce] = data;
           if (![lat,lon,stamp].every(Number.isFinite) || Math.abs(lat)>90 || Math.abs(lon)>180 ||
               stamp<=row.last || stamp>Date.now()/1000+10) return;
           row.last = stamp;
+          row.pairNonce = nonce;
           row.point = [lat,lon];
         } else {
           if (!Number.isInteger(data.done) || data.done<=row.done || data.done>row.route.visits.length) return;
           row.done = data.done;
           try {localStorage.setItem('routeplan:stops:'+row.topic,JSON.stringify({progress:data,packet:box}));} catch {}
         }
-        changed();
+        changed(row);
       } catch { /* Invalid or unrelated packet. */ }
     };
     ws.onclose = () => {

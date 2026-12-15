@@ -66,6 +66,16 @@ class Trial(unittest.TestCase):
         company = access('company').json
         self.assertIn('owner=eq.owner',db.call.call_args.args[0])
         self.assertNotIn('url',company)
+        paired = access('company',action='pair').json
+        self.assertIn('owner=eq.owner&id=eq.57',db.call.call_args.args[0])
+        self.assertNotIn('key',paired)
+        self.assertNotEqual(paired['nonce'],driver['nonce'])
+        self.assertEqual(self.client.post(paired['url'],json={'timestamp':time.time(),'lat':30,'lon':31}).status_code,200)
+        topic, payload = send.call_args.args
+        self.assertEqual(topic,company['topic'])
+        packet = base64.b64decode(payload['box'])
+        cipher = gps.AESGCM(base64.b64decode(company['key']))
+        self.assertEqual(json.loads(cipher.decrypt(packet[:12],packet[12:],None))[3],paired['nonce'])
         db.call.return_value[0]['created_at'] = '2026-12-15T07:00:00Z'
         fleet = self.client.get('/api/workspace/operations?owner=other')
         self.assertEqual(fleet.status_code, 200)
@@ -91,5 +101,6 @@ class Trial(unittest.TestCase):
         self.assertEqual(access('courier', action='confirm', index=1, receipt=first['receipt']).status_code,409)
         self.assertNotEqual(topic,access('company').json['topic'])
         db.call.return_value = []
+        self.assertEqual(access('company',action='pair').status_code,409)
         self.assertEqual(access('company').status_code,409)
         self.assertEqual(access('courier').status_code,409)

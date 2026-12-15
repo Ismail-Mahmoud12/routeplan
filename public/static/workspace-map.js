@@ -15,6 +15,7 @@ function leafletWorkspaceMap(container, credit, onPick) {
 
   let driver;
   return {
+    follow(point) { map.setView(point,16,{animate:false}); },
     locate(point, focus) {
       driver?.remove();
       if (!point) return;
@@ -109,6 +110,7 @@ function googleWorkspaceMap(container, key, onPick) {
       initialTiles = maps.event.addListenerOnce(map, 'tilesloaded', () => {
         cleanup();
         resolve({
+          follow(point) { pendingFit?.remove(); map.setCenter(position(point)); map.setZoom(16); },
           locate(point, focus) {
             driver?.setMap(null);
             if (!point) return;

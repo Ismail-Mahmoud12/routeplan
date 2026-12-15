@@ -285,6 +285,6 @@ def operations():
     if not demo and not session.get("workspace_token"):
         return redirect(url_for("workspace.sign_in"))
     return render_template("operations.html", page="hue" if demo else "operations",
-                           demo=demo, live=not demo and os.getenv("VERCEL_ENV") == "preview"
+                           demo=demo, csrf=csrf() if not demo else "", live=not demo and os.getenv("VERCEL_ENV") == "preview"
                            and store().mode == "supabase", google_maps_key=workspace_map_key(),
                            osrm=os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/"))
