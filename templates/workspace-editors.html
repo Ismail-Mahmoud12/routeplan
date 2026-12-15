@@ -41,3 +41,14 @@
   <p id="order-error" class="status" role="alert" hidden></p>
   <button class="primary">Save order</button>
 </form></dialog>
+<dialog id="route-reasons" aria-labelledby="reason-title">
+  <form method="dialog">
+    <div class="panel-head"><strong class="reason-brand">Routeplan Intelligence</strong><button>Close</button></div>
+    <h2 id="reason-title">Why this route?</h2>
+    <p class="muted" id="reason-summary"></p>
+    <label>Vehicle<select id="reason-vehicle"></select></label>
+    <label>Order<select id="reason-order"></select></label>
+    <div id="reason-facts" aria-live="polite"></div>
+    <small class="muted">Based on the planned schedule and travel matrix. Actual arrival times may differ.</small>
+  </form>
+</dialog>

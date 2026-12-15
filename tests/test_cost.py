@@ -120,3 +120,37 @@ class CostTests(unittest.TestCase):
         self.assertEqual(plan["coverage"], 33.33)
         self.assertIn("weight", plan["exclusions"][0]["reason"])
         self.assertIn("window", plan["exclusions"][1]["reason"])
+
+    def test_alternative_prices_both_routes_and_respects_payload(self):
+        from fleet_solver import explain_moves
+        w = scenario()
+        v = w['fleet'][0]
+        v['fixed_cost'] = 25
+        w['fleet'].extend([dict(v, name="Alternative", fixed_cost=100),
+                           dict(v, name="Small", max_weight_kg=0.5, fixed_cost=0)])
+        p = prepare_dispatch(w, False)
+        before = evaluate_sequences(w, p, [[1,2], [], []])
+        info = explain_moves(w, p, before)['0']
+        self.assertEqual(info, dict(checked=2, feasible=1, vehicle="Alternative",
+                                    cost_delta=75, meters_delta=0))
+        after = evaluate_sequences(w, p, [[], [1,2], []])
+        self.assertEqual(explain_moves(w, p, after)['0']['cost_delta'], -75)
+        self.assertEqual(before['routes'][0]['vehicle'], 'Van')
+
+    def test_only_feasible_alternative_counted(self):
+        from fleet_solver import explain_moves
+        w = scenario(2)
+        for order in w['orders']:
+            order.update(pickup_start=30, pickup_end=30)
+        w['fleet'].append(dict(w['fleet'][0], name="Other"))
+        p = prepare_dispatch(w, False)
+        plan = evaluate_sequences(w, p, [[1,2], [3,4]])
+        for item in explain_moves(w, p, plan).values():
+            self.assertEqual(item, {"checked":1, "feasible":0})
+
+    def test_payload_explanation_and_recommendation(self):
+        w = scenario()
+        w["orders"][0]["weight_kg"] = 85
+        w["fleet"][0]["max_weight_kg"] = 60
+        with self.assertRaisesRegex(NoFeasiblePlan, "85 kg.*60 kg.*Add a vehicle"):
+            solve_dispatch(w, False)

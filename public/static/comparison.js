@@ -370,6 +370,8 @@ function selectMethod(key) {
     ...(plan.routes || []).map((route, index) => new Option(
       route.vehicle + ' · ' + route.visits.length / 2 + ' orders', String(index))));
   selector.disabled = !plan.routes?.length;
+  byId('why-plan').hidden = selector.disabled;
+  byId('why-plan').onclick = () => explainPlan(plan, draft, Number(selector.value), methods[key]);
   showExclusions(plan);
   renderCharts();
   renderSummary();

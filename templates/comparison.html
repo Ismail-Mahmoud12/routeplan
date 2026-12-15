@@ -78,6 +78,7 @@
     </details>
     <section class="surface map-panel comparison-map-panel">
       <div class="panel-head"><div><h2 id="comparison-map-title">Routes</h2><p id="comparison-map-insight" class="muted"></p></div>
+        <button type="button" class="why-route" id="why-plan">Why this route?</button>
         <label class="comparison-vehicle">Route view<select id="comparison-vehicle"></select></label>
       </div>
       <div id="egypt-map" class="comparison-map" aria-label="Comparison route map"{% if google_maps_key %} data-google-maps-key="{{ google_maps_key }}"{% endif %}></div>

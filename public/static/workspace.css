@@ -250,3 +250,12 @@ button.clear-list:is(:hover, :focus-visible) {
   border-color: #74453f;
   background: #301c1a;
 }
+
+.route-card { display: grid; gap: 4px; min-width: 0; }
+.route-card .why-route { justify-self: end; padding: 5px 8px; font-size: 12px; }
+.reason-brand, button.why-route { color: var(--accent); }
+#route-reasons { overflow-wrap: anywhere; width: min(590px, calc(100vw - 24px)); padding: 20px; border-color: #73854c; }
+#route-reasons form, #reason-facts { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
+#route-reasons select { width: 100%; min-width: 0; }
+#reason-facts section { border-top: 1px solid var(--line); padding-top: 10px; }
+#reason-facts p { margin-top: 4px; font-size: 14px; line-height: 1.45; }

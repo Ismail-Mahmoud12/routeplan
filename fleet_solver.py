@@ -158,7 +158,7 @@ def evaluate_sequences(workspace, problem, sequences, partial=False, *, baseline
         return None
     assigned, routes = set(), []
     events, lookup = problem.events, problem.lookup
-    for vehicle, nodes in zip(fleet, sequences):
+    for k, (vehicle, nodes) in enumerate(zip(fleet, sequences)):
         if not nodes:
             continue
         prev = minute = meters = load = grams = 0
@@ -203,7 +203,9 @@ def evaluate_sequences(workspace, problem, sequences, partial=False, *, baseline
         limit = workspace.get("max_shift_minutes")
         if start < 0 or (limit and end - start > limit):
             return None
-        routes.append(dispatch_route(workspace, problem, vehicle, visits[::-1], meters, start, end))
+        route = dispatch_route(workspace, problem, vehicle, visits[::-1], meters, start, end)
+        route["fleet_index"] = k
+        routes.append(route)
     if not partial and not baseline and any(o["priority"] == "urgent" and i not in assigned for i,o in enumerate(orders)):
         return None
     if partial:
@@ -315,6 +317,7 @@ def solve_dispatch(workspace, use_roads=True, problem=None):
                     issues.append(order["name"] + " — " + reason)
         raise NoFeasiblePlan("No valid plan found with all urgent orders. " +
                              (" ".join(issues[:5]) or "Check competing windows, capacity and shift limits."))
+    best["alternatives"] = explain_moves(workspace, problem, best)
     best.update(verified=True, optimal=exact, planning_seconds=round(monotonic()-started, 2))
     return best
 
@@ -437,7 +440,12 @@ def exclusion_reason(workspace, problem, index):
     pickup, drop = problem.events[2*index+1:2*index+3]
     if not any(v["capacity"] >= pickup.parcels and
                round(v["max_weight_kg"] * 1000) >= pickup.grams for v in workspace["fleet"]):
-        return "No vehicle fits both parcel count and weight."
+        fleet = workspace["fleet"]
+        max_kg = max(v["max_weight_kg"] for v in fleet)
+        max_count = max(v["capacity"] for v in fleet)
+        return (f"Required weight {pickup.grams/1000:g} kg · parcels {pickup.parcels}. "
+                f"Fleet maxima are {max_kg:g} kg and {max_count} parcels. "
+                "No single vehicle fits both limits. Add a vehicle with sufficient payload and parcel capacity.")
     a, b = problem.lookup[2*index+1:2*index+3]
     outbound = problem.duration[0][a]
     between = 5 + problem.duration[a][b]
@@ -445,13 +453,15 @@ def exclusion_reason(workspace, problem, index):
     start = max(outbound, pickup.opens)
     finish = max(start + between, drop.opens)
     if start > pickup.closes or finish > drop.closes:
-        return "Direct trip misses a pickup or delivery window."
+        if start > pickup.closes:
+            return f"Direct pickup misses its window by {start - pickup.closes} min. Extend pickup hours or move the depot."
+        return f"Direct delivery misses its window by {finish - drop.closes} min. Arrange an earlier pickup or later deadline."
     if finish + inbound > problem.events[0].closes:
-        return "Direct trip returns after the planning horizon."
+        return "Direct trip returns after the planning horizon. Review the return deadline or use a closer depot."
     span = finish + inbound - min(pickup.closes, finish - between) + outbound
     if workspace.get("max_shift_minutes") and span > workspace["max_shift_minutes"]:
-        return f"Direct trip needs {span} minutes, over the shift limit."
-    return "Fits alone. No slot selected in this plan."
+        return f"Direct trip needs {span} minutes, over the shift limit of {workspace['max_shift_minutes']} minutes. Try a closer depot or review staffing."
+    return "Fits alone. No slot selected in this plan. Review competing windows or try an extra vehicle."
 
 
 def summarize_dispatch(workspace, problem, routes, assigned):
@@ -477,3 +487,70 @@ def summarize_dispatch(workspace, problem, routes, assigned):
                              sum(vehicle["capacity"] for vehicle in fleet)),
         "on_time": rates, "routing_source": source,
     }
+
+
+def explain_moves(workspace, problem, plan):
+    """Compare local transfers without changing assignments or querying roads again."""
+    from time import monotonic
+    deadline = monotonic() + 1.5
+    fleet = workspace["fleet"]
+    sequences = [[] for _ in fleet]
+    costs = [0.0] * len(fleet)
+    meters = [0] * len(fleet)
+    for route in plan["routes"]:
+        k = route["fleet_index"]
+        sequences[k] = [2*v["order_index"] + (1 if v["kind"] == "pickup" else 2)
+                        for v in route["visits"]]
+        costs[k] = route["cost"] + route["time_cost"] + route["fixed_cost"]
+        meters[k] = route["meters"]
+
+    def replay(k, nodes):
+        trial = evaluate_sequences({**workspace, "fleet": [fleet[k]]}, problem, [nodes], partial=True)
+        if trial is None:
+            return None
+        links = [problem.lookup[n] for n in [0, *nodes, 0]]
+        length = sum(problem.distance[a][b] for a, b in zip(links, links[1:])) if nodes else 0
+        return trial["operating_cost"] - costs[k], length - meters[k]
+
+    results = {}
+    if len(fleet) == 1:
+        return results
+    for source, path in enumerate(sequences):
+        for pickup in path:
+            if pickup % 2 == 0:
+                continue
+            if monotonic() >= deadline:
+                return results
+            pair = [pickup, pickup+1]
+            removed = replay(source, [n for n in path if n not in pair])
+            if removed is None:
+                continue
+            checked = feasible = 0
+            best = None
+            for target, stops in enumerate(sequences):
+                if target == source:
+                    continue
+                if monotonic() >= deadline:
+                    return results
+                checked += 1
+                # Try adjacent pickup/drop at the two nearest predecessors and at the end.
+                row = problem.distance
+                lookup = problem.lookup
+                nearest = sorted(range(len(stops)),
+                                 key=lambda j: row[lookup[stops[j-1] if j else 0]][lookup[pickup]])[:2]
+                choices = []
+                for pos in [*nearest, len(stops)]:
+                    added = replay(target, stops[:pos] + pair + stops[pos:])
+                    if added is not None:
+                        choices.append((removed[0] + added[0], removed[1] + added[1], target))
+                if choices:
+                    feasible += 1
+                    candidate = min(choices)
+                    if best is None or candidate < best:
+                        best = candidate
+            info = {"checked": checked, "feasible": feasible}
+            if best is not None:
+                cost, distance, k = best
+                info.update(vehicle=fleet[k]["name"], cost_delta=round(cost, 2), meters_delta=distance)
+            results[str(pickup//2)] = info
+    return results

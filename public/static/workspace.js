@@ -17,17 +17,6 @@ function el(tag, text, cls) {
   return node;
 }
 
-const clock = minutes => typeof minutes === 'string' ? minutes : [
-  Math.floor(minutes / 60), minutes % 60,
-].map(value => String(value).padStart(2, '0')).join(':');
-const scheduleTime = (value, route) => {
-  if (!route.start_date) return clock(value);
-  const day = new Date(route.start_date + 'T00:00:00Z');
-  day.setUTCDate(day.getUTCDate() + Math.floor(value / 1440));
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric',
-  }).format(day) + ' ' + clock(value % 1440);
-};
 const distance = meters => (meters / 1000).toFixed(1) + ' km';
 
 async function api(url, method = 'GET', payload) {
@@ -247,7 +236,13 @@ function render() {
       (route.driver || vehicleLabel(route.type)) + ' · ' + distance(route.meters) + ' · ' + route.minutes + ' min'));
     button.append(dot, details);
     button.onclick = () => { state.overview = false; state.activeRoute = index; render(); };
-    return button;
+    if (assigned) return button;
+    const card = el('div', undefined, 'route-card');
+    const why = el('button', 'Why this route?', 'why-route');
+    why.type = 'button';
+    why.onclick = () => explainPlan(state.draft.plan, state.draft, index, 'Optimized');
+    card.append(button, why);
+    return card;
   }));
   if (!all.length) $('route-list').append(el('p', assigned
     ? 'Company dispatches for your email will appear here.' : 'Optimize your orders to generate routes.', 'muted'));
