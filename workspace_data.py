@@ -117,6 +117,7 @@ def workspace(value, role):
         "fleet": fleet, "orders": [order(row) for row in value["orders"]],
         "depot": point(value.get("depot", DEFAULT_DEPOT)),
         "depot_address": label(value.get("depot_address"), required=False),
+        "hourly_cost": round(number(value.get("hourly_cost", 60), 0, 100000), 2),
         "fuel_price": number(value.get("fuel_price", 15), 0, 1000),
     }
 

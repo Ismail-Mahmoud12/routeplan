@@ -36,7 +36,7 @@ async function api(url, method = 'GET', payload) {
     method,
     headers: {'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf},
     body: payload === undefined ? undefined : JSON.stringify(payload),
-    signal: AbortSignal.timeout(55000),
+    signal: AbortSignal.timeout(45000),
   });
   if (!response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('The server did not return a result. Please try again.');
@@ -92,6 +92,7 @@ async function hydrate(open = false) {
   $('logout').hidden = false;
   $('workspace-load').hidden = true;
   $('workspace').hidden = false;
+  $('hourly-cost').value = state.draft.hourly_cost ?? 60;
   $('fuel-price').value = state.draft.fuel_price;
   syncDepot();
   render();
@@ -151,6 +152,19 @@ const vehicleLabel = type => $('vehicle-form').elements.type.querySelector('[val
 function drawKPIs() {
   const all = routes();
   const plan = state.mode === 'planner' ? state.draft.plan : null;
+  const report = $('plan-quality');
+  report.hidden = !plan?.verified;
+  if (plan?.verified) {
+    const longest = Math.max(...all.map(r => r.minutes));
+    report.textContent = [
+      plan.optimal ? 'Optimal for this model' : 'Best found · constraints checked',
+      'Fuel + time ' + currency(plan.operating_cost),
+      Math.floor(plan.total_minutes/60) + 'h ' + plan.total_minutes%60 + 'm fleet time',
+      plan.planning_seconds + 's planning',
+      plan.routing_source === 'osrm' ? 'Road matrix' : 'Estimated travel',
+      longest > 720 ? 'Review shifts · longest route ' + Math.floor(longest/60) + 'h ' + longest%60 + 'm including waits' : '',
+    ].filter(Boolean).join(' · ');
+  }
   const visits = all.flatMap(route => route.visits.filter(visit => visit.kind === 'delivery'));
   const urgent = visits.filter(visit => visit.priority === 'urgent').length;
   const normal = visits.length - urgent;
@@ -262,10 +276,11 @@ function syncDepot() {
 }
 
 function readSettings() {
-  const fields = ['fuel-price', 'depot-lat', 'depot-lng'].map($);
+  const fields = ['fuel-price', 'depot-lat', 'depot-lng', 'hourly-cost'].map($);
   if (fields.some(field => !field.reportValidity() || !Number.isFinite(field.valueAsNumber))) {
-    throw new Error('Enter a fuel price and valid depot coordinates.');
+    throw new Error('Check the fuel price, hourly cost and depot coordinates.');
   }
+  state.draft.hourly_cost = fields[3].valueAsNumber;
   state.draft.fuel_price = fields[0].valueAsNumber;
   state.draft.depot = [fields[1].valueAsNumber, fields[2].valueAsNumber];
   state.draft.depot_address = $('depot-address').value.trim();
@@ -276,7 +291,7 @@ $('depot-address').addEventListener('input', event => {
   state.dirty = true;
 });
 
-for (const id of ['fuel-price', 'depot-lat', 'depot-lng']) $(id).addEventListener('change', () => {
+for (const id of ['fuel-price', 'depot-lat', 'depot-lng', 'hourly-cost']) $(id).addEventListener('change', () => {
   try {
     readSettings();
     changed();

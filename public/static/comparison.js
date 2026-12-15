@@ -9,7 +9,7 @@ const methods = {
 const explanations = {
   manual: 'Uses input order and the first eligible vehicle.',
   nearest: 'Chooses the closest pickup on the earliest feasible service day.',
-  ortools: 'Searches for shorter routes across the entire fleet.',
+  ortools: 'Prioritizes coverage, then fuel and time cost.',
 };
 const colors = ['#2468d8', '#00836f', '#7446b4', '#a04c13', '#aa3864', '#067c9b'];
 const number = new Intl.NumberFormat('en-EG', {maximumFractionDigits: 2});
@@ -25,6 +25,7 @@ const chartMetrics = [
   ['Urgent on time', 'urgent_served', amount],
   ['Distance', 'distance_km', distance],
   ['Fleet time', 'total_minutes', fleetTime],
+  ['Fuel + time', 'operating_cost', value => money.format(value)],
   ['Estimated fuel', 'fuel_cost', value => money.format(value)],
 ];
 
@@ -255,6 +256,7 @@ bindImport('comparison-upload-fleet', 'comparison-fleet', 'fleet');
 bindImport('comparison-upload-orders', 'comparison-orders', 'orders');
 bindImport('fleet-import-button', 'fleet-import-file', 'fleet', true);
 showDraft();
+for (const id of ['comparison-hourly', 'comparison-fuel']) byId(id).onchange = () => draftChanged();
 
 byId('compare-form').onsubmit = async event => {
   event.preventDefault();
@@ -269,6 +271,7 @@ byId('compare-form').onsubmit = async event => {
   try {
     const data = await comparisonRequest('/api/workspace/compare', {
       source: 'draft', ...draft, depot: depot(), depot_address: depotAddress,
+      hourly_cost: byId('comparison-hourly').valueAsNumber,
       fuel_price: byId('comparison-fuel').valueAsNumber,
     });
     result = data;
@@ -356,9 +359,9 @@ function renderSummary() {
   const labels = winners.map(key => methods[key]).join(' and ');
   const explanations = {
     coverage: 'served the most urgent orders, with total on-time orders as the next criterion.',
-    fuel_cost: 'had the lowest estimated fuel cost among the top plans serving the same orders.',
-    distance_km: 'had the shortest distance after estimated fuel cost was tied.',
-    total_minutes: 'had the lowest fleet time after estimated fuel cost and distance were tied.',
+    operating_cost: 'had the lowest estimated fuel and time cost among the top plans serving the same orders.',
+    distance_km: 'had the shortest distance after fuel and time cost was tied.',
+    total_minutes: 'had the lowest fleet time after fuel and time cost and distance were tied.',
     tie: 'tied across the ranking metrics.',
     different_orders: 'tied on coverage counts with different orders served. The cost ranking is inconclusive.',
   };
@@ -376,7 +379,7 @@ function renderSummary() {
   }
   const manual = result.plans.manual;
   const fields = [
-    ['distance_km', distance], ['total_minutes', fleetTime], ['fuel_cost', value => money.format(value)],
+    ['operating_cost', value => money.format(value) + ' operating cost'], ['distance_km', distance], ['total_minutes', fleetTime], ['fuel_cost', value => money.format(value)],
   ];
   const changes = fields.map(([field, format]) => {
     const delta = Number((active[field] - manual[field]).toFixed(2));

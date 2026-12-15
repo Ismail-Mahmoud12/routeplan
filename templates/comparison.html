@@ -48,7 +48,7 @@
       </section>
     </div>
     <details class="depot-settings section-divider">
-      <summary>Depot and fuel settings <span id="comparison-depot-label" class="muted">· Central Cairo</span></summary>
+      <summary>Depot and cost settings <span id="comparison-depot-label" class="muted">· Central Cairo</span></summary>
       <label>Address<input id="comparison-address" maxlength="180" value="Central Cairo"></label>
       <button type="button" class="search-address" id="comparison-search-depot">Find address in Egypt</button>
       <div class="search-results" id="comparison-depot-matches" aria-live="polite" hidden></div>
@@ -56,6 +56,7 @@
         <label>Depot latitude<input id="comparison-lat" type="number" min="-85" max="85" step="any" value="30.0454" required></label>
         <label>Depot longitude<input id="comparison-lng" type="number" min="-180" max="180" step="any" value="31.2395" required></label>
         <label>Fuel price (EGP/L)<input id="comparison-fuel" type="number" min="0" max="1000" step="any" value="15" required></label>
+        <label>Time cost (EGP / vehicle-hour)<input id="comparison-hourly" type="number" min="0" max="100000" step="0.01" value="60" required></label>
       </div>
     </details>
     <div class="row comparison-run"><button class="primary" id="run-compare">Run comparison</button></div>
@@ -94,8 +95,8 @@
         <dl>
           <dt>Manual Baseline</dt><dd>Processes orders in CSV or workspace order. Each goes to the first vehicle that can complete both stops.</dd>
           <dt>Nearest Feasible</dt><dd>The next available vehicle takes the closest feasible pickup on its earliest feasible service day. Urgent orders break distance ties.</dd>
-          <dt>OR-Tools</dt><dd>Searches the fleet jointly to reduce distance while requiring every urgent order to be served.</dd>
-          <dt>Ranking</dt><dd>More urgent orders on time, then more orders on time. With identical served orders, lower estimated fuel cost wins, followed by distance and total fleet time.</dd>
+          <dt>OR-Tools</dt><dd>Requires all urgent orders, then prioritizes coverage and minimizes estimated fuel plus fleet time cost. Up to four orders with one vehicle use exhaustive search.</dd>
+          <dt>Ranking</dt><dd>More urgent orders on time, then more orders on time. With identical served orders, lower fuel plus time cost wins, followed by distance and total fleet time.</dd>
           <dt>Fleet time</dt><dd>Sum of each used vehicle’s time between departure and return, including service and waiting.</dd>
         </dl>
       </details>

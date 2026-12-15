@@ -101,7 +101,7 @@ def rank_plans(plans):
     if len({served_orders(plan) for plan in leaders.values()}) > 1:
         return {"winners": list(leaders), "reason": "different_orders"}
 
-    metrics = ("fuel_cost", "distance_km", "total_minutes")
+    metrics = ("operating_cost", "distance_km", "total_minutes")
     best = min(tuple(plan[field] for field in metrics) for plan in leaders.values())
     winners = [key for key, plan in leaders.items() if tuple(plan[field] for field in metrics) == best]
     if len(winners) == len(leaders):

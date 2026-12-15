@@ -149,10 +149,168 @@ class NoFeasiblePlan(ValueError):
     pass
 
 
-def solve_dispatch(workspace, use_roads=True, problem=None):
+def evaluate_sequences(workspace, problem, sequences, partial=False):
+    """Replay from scratch. Earliest return then latest departure minimizes span."""
+    orders, fleet = workspace["orders"], workspace["fleet"]
+    if len(sequences) != len(fleet):
+        return None
+    assigned, routes = set(), []
+    events, lookup = problem.events, problem.lookup
+    for vehicle, nodes in zip(fleet, sequences):
+        if not nodes:
+            continue
+        prev = minute = meters = load = grams = 0
+        held = set()
+        for node in (*nodes, 0):
+            a, b = lookup[prev], lookup[node]
+            event = events[node]
+            minute = max(event.opens, minute + (5 if prev else 0) + problem.duration[a][b])
+            meters += problem.distance[a][b]
+            if minute > event.closes:
+                return None
+            prev = node
+            if not node:
+                break
+            i = event.order
+            if event.kind == "pickup":
+                if i in held or i in assigned:
+                    return None
+                held.add(i)
+            elif i in held:
+                held.remove(i)
+                assigned.add(i)
+            else:
+                return None
+            load += event.parcels
+            grams += event.grams
+            if not (0 <= load <= vehicle["capacity"] and
+                    0 <= grams <= round(vehicle["max_weight_kg"] * 1000)):
+                return None
+        if held or load or grams:
+            return None
+        end, following = minute, 0
+        visits = []
+        for node in reversed(nodes):
+            event = events[node]
+            minute = min(event.closes, minute - 5 - problem.duration[lookup[node]][lookup[following]])
+            if minute < event.opens:
+                return None
+            visits.append(dispatch_visit(event, orders[event.order], minute))
+            following = node
+        start = minute - problem.duration[0][lookup[following]]
+        if start < 0:
+            return None
+        routes.append(dispatch_route(workspace, problem, vehicle, visits[::-1], meters, start, end))
+    if not partial and any(o["priority"] == "urgent" and i not in assigned for i,o in enumerate(orders)):
+        return None
+    if partial:
+        return {"operating_cost": sum(r["cost"] + r["time_cost"] for r in routes)}
+    return summarize_dispatch(fleet, orders, routes, assigned, problem.source)
+
+
+def plan_score(plan):
+    return (-plan["assigned"], plan["operating_cost"], plan["distance_km"], plan["total_minutes"])
+
+
+def small_sequences(count):
+    """Every single-vehicle pickup/delivery order, including optional subsets."""
+    def extend(path, remaining, held):
+        if not held:
+            yield [path]
+        for i in remaining:
+            yield from extend(path + [2*i+1], remaining - {i}, held | {i})
+        for i in held:
+            yield from extend(path + [2*i+2], remaining, held - {i})
+    yield from extend([], set(range(count)), set())
+
+
+def grouped_seed(workspace, problem, seconds=1.2):
+    """Build an alternative seed by batching nearby deliveries with a shared pickup."""
+    from time import monotonic
+    deadline = monotonic() + seconds
+    events, lookup = problem.events, problem.lookup
     fleet = workspace["fleet"]
-    orders = workspace["orders"]
+    groups = {}
+    for n in range(1, len(events), 2):
+        groups.setdefault((lookup[n], events[n].opens // 1440), []).append(n)
+    if len(groups) == len(workspace["orders"]):
+        return None
+    sequences = [[] for _ in fleet]
+    costs = [0] * len(fleet)
+    for (hub, day), nodes in sorted(groups.items(), key=lambda g: (
+            g[0][1], min(events[i].closes for i in g[1]), -problem.distance[0][g[0][0]])):
+        nodes.sort(key=lambda i: (events[i].closes, events[i+1].closes))
+        while nodes:
+            options = []
+            for k, vehicle in enumerate(fleet):
+                if monotonic() > deadline:
+                    return None
+                parcels = grams = 0
+                batch = []
+                for n in nodes:
+                    parcels += events[n].parcels
+                    grams += events[n].grams
+                    if parcels > vehicle["capacity"] or grams > round(vehicle["max_weight_kg"] * 1000):
+                        break
+                    batch.append(n)
+                while batch:
+                    left = [n+1 for n in batch]
+                    drops = []
+                    prev = hub
+                    while left:
+                        nxt = min(left, key=lambda i: problem.distance[prev][lookup[i]])
+                        drops.append(nxt)
+                        prev = lookup[nxt]
+                        left.remove(nxt)
+                    seq = sequences[k] + batch + drops
+                    plan = evaluate_sequences({**workspace, "fleet":[vehicle]}, problem, [seq], partial=True)
+                    if plan:
+                        delta = plan["operating_cost"] - costs[k]
+                        options.append((delta / len(batch), -len(batch), k, seq, plan["operating_cost"]))
+                        break
+                    batch = batch[:len(batch)//2]
+            if not options:
+                return None
+            _, count, k, sequences[k], costs[k] = min(options)
+            del nodes[:-count]
+    return sequences
+
+
+def solve_dispatch(workspace, use_roads=True, problem=None):
+    from time import monotonic
+    started = monotonic()
     problem = problem or prepare_dispatch(workspace, use_roads)
+    fleet, orders = workspace["fleet"], workspace["orders"]
+    exact = len(fleet) == 1 and len(orders) <= 4
+    best = None
+    def consider(sequences):
+        nonlocal best
+        if sequences is not None:
+            plan = evaluate_sequences(workspace, problem, sequences)
+            if plan and (best is None or plan_score(plan) < plan_score(best)):
+                best = plan
+    if exact:
+        for sequences in small_sequences(len(orders)):
+            consider(sequences)
+    else:
+        seed = initial_routes(fleet, orders, problem.events, problem.distance, problem.duration, problem.lookup)
+        consider(seed)
+        original = best
+        grouped = grouped_seed(workspace, problem)
+        consider(grouped)
+        if best is not original:
+            seed = grouped
+        default = 2000 if len(orders) <= 20 else 6000 if len(orders) <= 100 else 15000
+        budget = min(18000, max(100, int(os.environ.get("ROUTEPLAN_SOLVE_MS", default))))
+        consider(search_routes(workspace, problem, seed, budget))
+    if best is None:
+        raise NoFeasiblePlan("No valid plan found. Check urgent windows and vehicle capacities.")
+    best.update(verified=True, optimal=exact, planning_seconds=round(monotonic()-started, 2))
+    return best
+
+
+def search_routes(workspace, problem, seed, budget):
+    fleet, orders = workspace["fleet"], workspace["orders"]
     events, distance, duration, lookup = problem.events, problem.distance, problem.duration, problem.lookup
     horizon = events[0].closes
     manager = pywrapcp.RoutingIndexManager(len(events), len(fleet), 0)
@@ -161,7 +319,15 @@ def solve_dispatch(workspace, use_roads=True, problem=None):
     def distance_at(a, b):
         return distance[lookup[manager.IndexToNode(a)]][lookup[manager.IndexToNode(b)]]
 
-    routing.SetArcCostEvaluatorOfAllVehicles(routing.RegisterTransitCallback(distance_at))
+    # Integer costs in 1/6000 EGP. One hourly piastre equals one unit per minute.
+    minute_cost = round(workspace.get("hourly_cost", 60) * 100)
+    factors = [vehicle["consumption"] * workspace["fuel_price"] * 6000 / 100000 for vehicle in fleet]
+    evaluators = {}
+    for k, rate in enumerate(factors):
+        if rate not in evaluators:
+            evaluators[rate] = routing.RegisterTransitCallback(
+                lambda a, b, rate=rate: round(distance_at(a, b) * rate))
+        routing.SetArcCostEvaluatorOfVehicle(evaluators[rate], k)
 
     def minutes(a, b):
         first, second = manager.IndexToNode(a), manager.IndexToNode(b)
@@ -177,9 +343,13 @@ def solve_dispatch(workspace, use_roads=True, problem=None):
         routing.RegisterUnaryTransitCallback(lambda i: events[manager.IndexToNode(i)].grams),
         0, [round(vehicle["max_weight_kg"] * 1000) for vehicle in fleet], True, "Weight",
     )
+    time.SetSpanCostCoefficientForAllVehicles(minute_cost)
     solver = routing.solver()
-    normal_penalty = (max(map(max, distance)) + 1) * (len(events) + len(fleet))
-    urgent_penalty = normal_penalty * (len(orders) + 1)
+    # A missed normal order must cost more than any possible fleet operating cost.
+    arcs = len(events) + len(fleet)
+    normal_penalty = 1 + arcs * ceil(max(map(max, distance)) * max(factors)) + horizon * len(fleet) * minute_cost
+    if normal_penalty * (len(orders) + 1) >= 2**62:
+        raise ValueError("Cost range too large. Split the plan into smaller dispatches.")
     for i, order in enumerate(orders):
         pickup, delivery = (manager.NodeToIndex(2 * i + offset) for offset in (1, 2))
         routing.AddPickupAndDelivery(pickup, delivery)
@@ -188,10 +358,9 @@ def solve_dispatch(workspace, use_roads=True, problem=None):
         for index in (pickup, delivery):
             event = events[manager.IndexToNode(index)]
             time.CumulVar(index).SetRange(event.opens, event.closes)
-        routing.AddDisjunction([pickup], urgent_penalty if order["priority"] == "urgent" else normal_penalty)
-        routing.AddDisjunction([delivery], 0)
-        if order["priority"] == "urgent":
-            solver.Add(routing.ActiveVar(pickup) == 1)
+        if order["priority"] != "urgent":
+            routing.AddDisjunction([pickup], normal_penalty)
+            routing.AddDisjunction([delivery], 0)
 
     for k in range(len(fleet)):
         routing.AddVariableMinimizedByFinalizer(time.CumulVar(routing.End(k)))
@@ -199,8 +368,7 @@ def solve_dispatch(workspace, use_roads=True, problem=None):
     parameters = pywrapcp.DefaultRoutingSearchParameters()
     parameters.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION
     parameters.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-    parameters.time_limit.FromMilliseconds(int(os.environ.get("ROUTEPLAN_SOLVE_MS", "3500")))
-    seed = initial_routes(fleet, orders, events, distance, duration, lookup)
+    parameters.time_limit.FromMilliseconds(budget)
     if seed and any(seed):
         routing.CloseModelWithParameters(parameters)
         initial = routing.ReadAssignmentFromRoutes(seed, True)
@@ -209,28 +377,18 @@ def solve_dispatch(workspace, use_roads=True, problem=None):
     else:
         solution = routing.SolveWithParameters(parameters)
     if solution is None:
-        raise NoFeasiblePlan("No feasible plan was found within the search budget. Check urgent windows and vehicle capacities.")
-    assigned = set()
-    routes = []
-    for k, vehicle in enumerate(fleet):
+        return None
+    sequences = []
+    for k in range(len(fleet)):
         index = routing.Start(k)
-        starts_at = solution.Value(time.CumulVar(index))
-        visits, meters = [], 0
-        while not routing.IsEnd(index):
-            following = solution.Value(routing.NextVar(index))
-            meters += distance_at(index, following)
-            index = following
-            event = events[manager.IndexToNode(index)]
-            if event.kind == "depot":
-                continue
-            order = orders[event.order]
-            if event.kind == "delivery":
-                assigned.add(event.order)
-            visits.append(dispatch_visit(event, order, solution.Value(time.CumulVar(index))))
-        if visits:
-            ends_at = solution.Value(time.CumulVar(index))
-            routes.append(dispatch_route(workspace, problem, vehicle, visits, meters, starts_at, ends_at))
-    return summarize_dispatch(fleet, orders, routes, assigned, problem.source)
+        nodes = []
+        while True:
+            index = solution.Value(routing.NextVar(index))
+            if routing.IsEnd(index):
+                break
+            nodes.append(manager.IndexToNode(index))
+        sequences.append(nodes)
+    return sequences
 
 
 def dispatch_visit(event, order, minute):
@@ -250,6 +408,7 @@ def dispatch_route(workspace, problem, vehicle, visits, meters, starts_at, ends_
         "vehicle": vehicle["name"], "type": vehicle["type"],
         "driver": vehicle["driver_name"], "driver_email": vehicle["driver_email"],
         "capacity": vehicle["capacity"], "peak_load": peak,
+        "time_cost": (ends_at - starts_at) * workspace.get("hourly_cost", 60) / 60,
         "meters": meters, "cost": meters * vehicle["consumption"] * workspace["fuel_price"] / 100_000,
         "starts_at": starts_at, "ends_at": ends_at, "minutes": ends_at - starts_at,
         "depot": problem.events[0].point, "visits": visits, "routing_source": problem.source,
@@ -266,6 +425,8 @@ def summarize_dispatch(fleet, orders, routes, assigned, source):
     return {
         "routes": routes, "unassigned": unassigned, "assigned": len(assigned),
         "distance_km": round(sum(route["meters"] for route in routes) / 1000, 2),
+        "operating_cost": round(sum(r["cost"] + r["time_cost"] for r in routes), 2),
+        "total_minutes": sum(r["minutes"] for r in routes),
         "fuel_cost": round(sum(route["cost"] for route in routes), 2),
         "utilization": round(100 * sum(route["peak_load"] for route in routes) /
                              sum(vehicle["capacity"] for vehicle in fleet)),

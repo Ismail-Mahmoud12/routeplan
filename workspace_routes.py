@@ -211,6 +211,7 @@ def compare():
             raise ValueError("Upload both the orders and fleet CSVs.")
         draft = {
             "orders": read_orders(orders), "fleet": read_fleet(fleet),
+            "hourly_cost": data.get("hourly_cost", 60),
             "depot": data.get("depot", DEFAULT_DEPOT), "fuel_price": data.get("fuel_price", 15),
         }
     else:

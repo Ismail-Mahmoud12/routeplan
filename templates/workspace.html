@@ -77,6 +77,7 @@
       </div>
     </div>
     <div id="workspace-status" class="status" role="status" hidden></div>
+    <div id="plan-quality" class="status" hidden></div>
     <div id="kpis" class="kpis"></div>
     <div class="dispatch-grid">
       <aside class="surface sidebar">
@@ -84,6 +85,7 @@
           <div class="row spread"><h2>Vehicles</h2><button id="add-vehicle">Add vehicle</button></div>
           <div id="fleet-list" class="item-list"></div>
           <label>Fuel price (EGP/L)<input id="fuel-price" type="number" min="0" max="1000" step="0.1"></label>
+          <label>Time cost (EGP / vehicle-hour)<input id="hourly-cost" type="number" min="0" max="100000" step="0.01" value="60" required></label>
           <details class="depot-settings"><summary>Fleet depot</summary>
             <label>Address <span class="muted">(optional)</span><input id="depot-address" maxlength="180"></label>
             <button class="search-address" type="button" data-kind="depot">Find address in Egypt</button>
