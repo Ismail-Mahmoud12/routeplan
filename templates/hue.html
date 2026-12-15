@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HUE Logistics Challenge · Routeplan</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/workspace.css">
+  <link rel="stylesheet" href="/static/hue.css">
+  {% for file in ['vendor/leaflet','basemap','workspace-map','workspace-editors','playback','hue'] %}
+  <script src="/static/{{ file }}.js" defer></script>
+  {% endfor %}
+</head>
+<body>
+<header class="masthead">
+  {% include "workspace-nav.html" %}
+  <div class="header-right"><a href="/demo">Cairo demo</a><a href="/workspace">Workspace</a></div>
+</header>
+<main class="challenge">
+  <div class="row spread">
+    <div>
+      <small class="sim-tag">HORUS UNIVERSITY · NEW DAMIETTA</small>
+      <h1>HUE Logistics Challenge</h1>
+      <p class="muted">Deliver 12 orders across 9 areas from a hub near campus. Four are urgent.</p>
+    </div>
+    <div class="row">
+      <button id="campus" disabled>Campus arrival ↗</button>
+      <button class="primary" id="start-demo" disabled>▶ Play 60s demo</button>
+    </div>
+  </div>
+  <p id="demo-loading" role="status">Loading the planned routes…</p>
+  <section id="playback" hidden aria-label="HUE simulation">
+    {% include "playback-controls.html" %}
+  </section>
+  <section id="local-itinerary" hidden>
+    <div class="row spread">
+      <h2>Delivery timeline</h2>
+      <p id="demo-cost" class="muted"></p>
+    </div>
+    <p class="muted">Select a delivery to see the vehicle at that stop.</p>
+    <div id="hue-stops"></div>
+  </section>
+  <footer class="row spread">
+    <div><strong>Demo data · No live dispatch</strong>
+      <p>Simulated orders and drivers. Planned with OR-Tools using an OSRM road matrix.</p>
+      <p>Hub 31.444, 31.666 · EGP 24.50/L · EGP 60 per vehicle-hour · 480 min shift</p>
+      <a href="https://www.openstreetmap.org/copyright">Map data © OpenStreetMap contributors</a>
+    </div>
+    <div class="row"><a href="/static/hue-orders.csv" download>Orders CSV</a><a href="/static/hue-fleet.csv" download>Fleet CSV</a></div>
+  </footer>
+</main>
+</body>
+</html>

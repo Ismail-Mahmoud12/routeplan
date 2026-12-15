@@ -23,7 +23,7 @@
 <body data-page="{{ page }}" data-csrf="{{ csrf }}" data-mode="{{ mode }}" data-osrm="{{ osrm }}">
 <header class="masthead">
   {% include "workspace-nav.html" %}
-  <div class="header-right"><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
+  <div class="header-right"><a class="hue-link" href="/hue">HUE demo</a><a href="/demo">Cairo demo</a><span id="identity"></span><button id="logout" hidden>Sign out</button></div>
 </header>
 <main>
   {% if page != 'workspace' %}
@@ -136,31 +136,7 @@
     <div><small class="sim-tag">SIMULATION ONLY</small><h2 id="sim-heading">Fleet playback</h2></div>
     <button id="sim-close">Exit simulation</button>
   </div>
-  <div class="sim-stats">
-    <div><small>Plan clock</small><strong id="sim-clock"></strong></div>
-    <div><small>Active vehicles</small><strong id="sim-active"></strong></div>
-    <div><small>Picked up</small><strong id="sim-pickups"></strong></div>
-    <div><small>Delivered</small><strong id="sim-drops"></strong></div>
-  </div>
-  <div class="sim-grid">
-    <div class="sim-stage">
-      <div id="sim-map" aria-label="Simulated fleet positions"></div>
-      <div class="map-footer"><span id="sim-status"></span><span id="sim-credit" class="map-credit"></span></div>
-      <input id="sim-time" aria-label="Simulation timeline" type="range" step="any">
-      <div class="row spread">
-        <div class="row"><button class="primary" id="sim-play">Play</button><button id="sim-reset">Reset</button>
-          <button id="sim-next">Next delivery</button></div>
-        <select id="sim-speed" aria-label="Playback speed">
-          <option value="demo">Full plan in 60s</option><option value="1">1×</option><option value="10">10×</option>
-          <option value="100">100×</option><option value="500">500×</option><option value="2000">2000×</option>
-        </select>
-      </div>
-    </div>
-    <aside><div class="row spread"><h3>Vehicle progress</h3><button id="sim-all">All routes</button></div>
-      <div id="sim-list"></div>
-    </aside>
-  </div>
-  <p class="muted" id="sim-note"></p>
+  {% include "playback-controls.html" %}
 </dialog>
 {% endif %}
 {% include "workspace-editors.html" %}

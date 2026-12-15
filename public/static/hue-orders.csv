@@ -1,0 +1,13 @@
+name,priority,parcels,weight_kg,pickup_latitude,pickup_longitude,pickup_start,pickup_end,pickup_address,delivery_latitude,delivery_longitude,delivery_start,delivery_end,delivery_address
+Horus University,urgent,1,3.0,31.444,31.666,08:00,08:10,New Damietta hub,31.448589,31.657527,08:15,08:40,Horus University
+New Damietta,normal,1,4.0,31.444,31.666,08:00,08:10,New Damietta hub,31.43645,31.678142,08:15,09:15,New Damietta
+New Damietta West,normal,1,5.0,31.444,31.666,08:00,08:10,New Damietta hub,31.4383,31.6464,08:15,09:35,New Damietta West
+Gamasa,urgent,5,55.0,31.444,31.666,08:00,08:10,New Damietta hub,31.438827,31.544234,08:15,10:00,Gamasa
+Mansoura University,normal,5,65.0,31.444,31.666,08:00,08:10,New Damietta hub,31.040777,31.35813,08:15,11:50,Mansoura University
+Mansoura East,normal,5,42.0,31.444,31.666,08:00,08:10,New Damietta hub,31.052963,31.400528,08:15,12:00,Mansoura East
+Damietta Port,urgent,5,420.0,31.444,31.666,08:00,08:10,New Damietta hub,31.460743,31.763366,08:15,10:00,Damietta Port
+Ras El Bar,normal,5,90.0,31.444,31.666,08:00,08:10,New Damietta hub,31.526329,31.845136,08:15,11:10,Ras El Bar
+Damietta,normal,5,80.0,31.444,31.666,08:00,08:10,New Damietta hub,31.416743,31.821366,08:15,11:35,Damietta
+Kafr Saad,urgent,5,100.0,31.444,31.666,08:00,08:10,New Damietta hub,31.349688,31.667465,08:15,09:45,Kafr Saad
+Faraskur,normal,5,95.0,31.444,31.666,08:00,08:10,New Damietta hub,31.335471,31.720354,08:15,10:30,Faraskur
+Damietta West,normal,5,75.0,31.444,31.666,08:00,08:10,New Damietta hub,31.41133,31.755707,08:15,11:15,Damietta West

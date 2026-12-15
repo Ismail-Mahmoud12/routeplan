@@ -22,6 +22,12 @@ function leafletWorkspaceMap(container, credit, onPick) {
         color:'#101923', weight:4, interactive:false, pane:'markerPane'}).addTo(map);
       if (focus) map.setView(point,16);
     },
+    landmark(point, title) {
+      const label = document.createElement('span');
+      label.textContent = title;
+      const icon = L.divIcon({html:label, className:'campus-tag', iconSize:[54,24], iconAnchor:[27,44]});
+      L.marker(point, {icon, title:'Horus University', zIndexOffset:2000}).addTo(layer);
+    },
     movingPin(point, url, title) {
       const icon = L.icon({iconUrl: url, iconSize: [52,39], iconAnchor: [23,22]});
       const marker = L.marker(point, {icon, title, zIndexOffset: 1000}).addTo(layer);
@@ -110,6 +116,13 @@ function googleWorkspaceMap(container, key, onPick) {
               title:'Courier GPS', icon:{path:maps.SymbolPath.CIRCLE, scale:10,
               strokeColor:'#101923', strokeWeight:4, fillColor:'#c9fa45', fillOpacity:1}});
             if (focus) { map.setCenter(position(point)); map.setZoom(16); }
+          },
+          landmark(point, title) {
+            const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="54" height="32"><path d="M2 1h50v22H32l-5 7-5-7H2Z" fill="#121416" stroke="#dff19c" stroke-width="2"/></svg>';
+            layers.push(new maps.Marker({map, title:'Horus University', position:position(point), zIndex:2000,
+              label:{text:title, color:'#dff19c', fontSize:'13px', fontWeight:'700'},
+              icon:{url:'data:image/svg+xml,'+encodeURIComponent(svg), anchor:new maps.Point(27,44),
+                labelOrigin:new maps.Point(27,12)}}));
           },
           movingPin(point, url, title) {
             const marker = new maps.Marker({map, title, position: position(point), zIndex: 1000,

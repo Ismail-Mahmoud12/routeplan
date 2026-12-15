@@ -1,0 +1,5 @@
+type,name,capacity,max_weight_kg,consumption,driver_name,driver_email,fixed_cost
+motorcycle,Motorcycle,6,20.0,3.0,Demo 1,demo1@example.com,0.0
+van,Van,18,220.0,10.0,Demo 2,demo2@example.com,0.0
+pickup,Pickup,25,400.0,14.0,Demo 3,demo3@example.com,0.0
+truck,Heavy truck,60,1500.0,25.0,Demo 4,demo4@example.com,0.0

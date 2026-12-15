@@ -76,6 +76,11 @@ def home():
     return render_workspace_page("landing")
 
 
+@routes.get("/hue")
+def hue_demo():
+    return render_template("hue.html", page="hue", google_maps_key=workspace_map_key())
+
+
 @routes.get("/sign-in")
 def sign_in():
     return render_workspace_page("login")

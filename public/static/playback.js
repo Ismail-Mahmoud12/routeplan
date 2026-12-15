@@ -67,7 +67,7 @@ const openPlayback = (() => {
 
   if (typeof module !== 'undefined' && module.exports) module.exports = {snapshot, track};
 
-  return function open(routes, ready) {
+  return function open(routes, ready, demo = null) {
     const dialog = document.getElementById('playback');
     if (dialog.open) return;
     const start = Math.min(...routes.map(r => r.starts_at));
@@ -94,7 +94,7 @@ const openPlayback = (() => {
       progress.setAttribute('aria-label', 'Deliveries by '+route.vehicle);
       button.append(name, label, progress);
       button.onclick = () => { focus = focus===i ? -1 : i; draw(); };
-      const geometry = cache.get(route);
+      const geometry = demo ? {paths: route.roads.map(track), line: route.roads.flat()} : cache.get(route);
       if (geometry) loaded++;
       const paths = points.slice(1).map((p,j) => track([points[j],p]));
       return {button, label, progress, hue, route, points, geometry, paths, pin: vehicleIcon(route.type,hue,i+1)};
@@ -104,6 +104,7 @@ const openPlayback = (() => {
       (routes.every(r=>r.leg_minutes) ? 'Includes planned travel, waiting and five minutes per stop.' :
         'Travel between scheduled stops is interpolated for this older plan.');
     function paint() {
+      demo?.update(now);
       let picked = 0, delivered = 0, active = 0;
       for (const item of items) {
         const {route,geometry,paths,move,label,progress} = item;
@@ -143,6 +144,7 @@ const openPlayback = (() => {
       });
       if (map) {
         map.pin(routes[0].depot,'D','Depot',null,true);
+        if (demo) map.landmark(demo.campus, 'HUE');
         map.fit(bounds);
       }
       paint();
@@ -175,7 +177,14 @@ const openPlayback = (() => {
     get('next').onclick = () => { pause(); now=deliveries.find(t=>t>now) ?? end; paint(); };
     slider.oninput = () => { now = slider.valueAsNumber; last=performance.now(); paint(); };
     get('all').onclick = () => { focus=-1; draw(); };
-    get('close').onclick = () => dialog.close();
+    if (demo) {
+      demo.bind((i, time) => {
+        pause();
+        now = time;
+        focus = i;
+        draw();
+      });
+    } else get('close').onclick = () => dialog.close();
     dialog.onclose = () => {
       pause();
       controller.abort();
@@ -185,7 +194,7 @@ const openPlayback = (() => {
       if (document.hidden) { pause(); paint(); }
     }, {signal:controller.signal});
     get('status').textContent = 'Preparing map…';
-    dialog.showModal();
+    if (!demo) dialog.showModal();
     dialog.scrollTop = 0;
     draw();
 
@@ -193,12 +202,16 @@ const openPlayback = (() => {
       await ready;
       if (controller.signal.aborted) return;
       const container = get('map');
-      container.dataset.googleMapsKey = document.getElementById('egypt-map').dataset.mapProvider === 'google'
+      if (!demo) container.dataset.googleMapsKey = document.getElementById('egypt-map').dataset.mapProvider === 'google'
         ? document.getElementById('egypt-map').dataset.googleMapsKey : '';
       mapPromise ??= createWorkspaceMap(container,get('credit'),()=>{});
       map = await mapPromise;
       if (controller.signal.aborted) return;
       draw();
+      if (demo) {
+        get('status').textContent = 'OSRM road paths · © OpenStreetMap contributors';
+        return;
+      }
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]);
       const status = (pending = true) => {
         get('status').textContent = (pending && loaded < items.length ? 'Loading · ' : '') + loaded + '/' + items.length + ' road routes · OSRM' +

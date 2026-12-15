@@ -289,3 +289,8 @@ button.clear-list:is(:hover, :focus-visible) {
   .sim-stats div {padding:7px}
   #playback button {font-size:12px;padding:8px}
 }
+.header-right .hue-link { color:var(--accent); font-weight:650; }
+@media(max-width:540px) {
+  .masthead:has(.hue-link) { display:flex; flex-wrap:wrap; height:auto; min-height:65px; gap:8px; padding-block:10px; }
+  .masthead:has(.hue-link) .header-right { flex-wrap:wrap; }
+}
